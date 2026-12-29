@@ -46,21 +46,18 @@ public sealed partial class AutoDuty
 
         if (MultiboxUtility.MultiboxBlockingNextStep)
         {
-            if (PartyHelper.PartyInCombat() && (Plugin.DutyData?.StopForCombat ?? true))
+            if (PlayerHelper.InCombat && (Plugin.DutyData?.StopForCombat ?? true))
             {
                 if (Configuration is { DutyConfig: { AutoManageRotationPluginState: true, UsingAlternativeRotationPlugin: false } })
                     this.SetRotationPluginSettings(true);
-                VNavmesh_IPCSubscriber.Path_Stop();
+                Navex_IPCSubscriber.Path_Stop();
 
-                if (this.pathAction.Name.Equals("Boss") && this.pathAction.Position != Vector3.Zero && ObjectHelper.BelowDistanceToPlayer(this.pathAction.Position, 50, 10))
+                if (this.HasBossReadyForAction())
                 {
-                    if (ObjectHelper.GetBossObject(25) != null)
-                    {
-                        if (MultiboxUtility.Config.Host)
-                            MultiboxUtility.MultiboxBlockingNextStep = false;
-                        this.Stage = Stage.Action;
-                        return;
-                    }
+                    if (MultiboxUtility.Config.Host)
+                        MultiboxUtility.MultiboxBlockingNextStep = false;
+                    this.Stage = Stage.Action;
+                    return;
                 }
                 this.Stage = Stage.Waiting_For_Combat;
             }
@@ -126,6 +123,13 @@ public sealed partial class AutoDuty
             return;
         }
 
+        if (this.pathAction.Name.Equals("Boss") && this.dutyState == DutyState.DutyComplete && !Configuration.DutyConfig.LootTreasure)
+        {
+            Svc.Log.Debug("Skipping Boss path entry because duty is already completed and LootTreasure is disabled");
+            this.indexer++;
+            return;
+        }
+
         this.DutyData?.StayCloseToTank = !(this.pathAction.Name.Equals("Boss") || this.pathAction.Flags.HasFlag(PathActionFlags.NoPartyCoherency));
 
         if(MultiboxUtility.Config.Host)
@@ -137,18 +141,33 @@ public sealed partial class AutoDuty
             return;
         }
 
-        if (VNavmesh_IPCSubscriber.SimpleMove_PathfindInProgress || VNavmesh_IPCSubscriber.Path_IsRunning)
-            VNavmesh_IPCSubscriber.Path_Stop();
+        if (Navex_IPCSubscriber.SimpleMove_PathfindInProgress || Navex_IPCSubscriber.Path_IsRunning)
+            Navex_IPCSubscriber.Path_Stop();
 
         Chat.ExecuteCommand("/automove off");
         StuckHelper.ResetMovement();
-        VNavmesh_IPCSubscriber.Path_SetTolerance(0.25f);
+        Navex_IPCSubscriber.Path_SetTolerance(0.25f);
         if (this.pathAction is { Name: "MoveTo", Arguments.Count: > 0 } && bool.TryParse(this.pathAction.Arguments[0], out bool useMesh) && !useMesh)
-            VNavmesh_IPCSubscriber.Path_MoveTo([this.pathAction.Position], false);
+            Navex_IPCSubscriber.Path_MoveTo([this.pathAction.Position], false);
         else
-            VNavmesh_IPCSubscriber.SimpleMove_PathfindAndMoveTo(this.pathAction.Position, false);
+            Navex_IPCSubscriber.SimpleMove_PathfindAndMoveTo(this.pathAction.Position, false);
 
         this.Stage = Stage.Moving;
+    }
+
+    private unsafe bool HasBossReadyForAction()
+    {
+        if (!this.pathAction.Name.Equals("Boss") || this.pathAction.Position == Vector3.Zero)
+            return false;
+
+        if (!ObjectHelper.BelowDistanceToPlayer(this.pathAction.Position, 50f, 10f))
+            return false;
+
+        if (ObjectHelper.GetBossObject(25) != null)
+            return true;
+
+        IBattleChara? boss = ObjectHelper.GetBossObject(50, this.pathAction.Position);
+        return boss != null && ((FFXIVClientStructs.FFXIV.Client.Game.Character.BattleChara*)boss.Struct())->InCombat;
     }
 
     private void StageMoving()
@@ -166,21 +185,25 @@ public sealed partial class AutoDuty
 
         this.action = $"{Plugin.Actions[this.indexer].ToCustomString()}";
 
-        if (EzThrottler.Throttle("BossChecker", 25) && this.pathAction.Name.Equals("Boss") && this.pathAction.Position != Vector3.Zero && ObjectHelper.BelowDistanceToPlayer(this.pathAction.Position, 50, 10))
+        if (this.pathAction.Name.Equals("Boss") && this.dutyState == DutyState.DutyComplete && !Configuration.DutyConfig.LootTreasure)
         {
-            if (ObjectHelper.GetBossObject(25) != null)
-            {
-                VNavmesh_IPCSubscriber.Path_Stop();
-                this.Stage = Stage.Action;
-                return;
-            }
+            Navex_IPCSubscriber.Path_Stop();
+            this.Stage = Stage.Action;
+            return;
         }
 
-        if (PartyHelper.PartyInCombat() && (Plugin.DutyData?.StopForCombat ?? true))
+        if (EzThrottler.Throttle("BossChecker", 25) && this.HasBossReadyForAction())
+        {
+            Navex_IPCSubscriber.Path_Stop();
+            this.Stage = Stage.Action;
+            return;
+        }
+
+        if (PlayerHelper.InCombat && (Plugin.DutyData?.StopForCombat ?? true))
         {
             if (Configuration is { DutyConfig: { AutoManageRotationPluginState: true, UsingAlternativeRotationPlugin: false } })
                 this.SetRotationPluginSettings(true);
-            VNavmesh_IPCSubscriber.Path_Stop();
+            Navex_IPCSubscriber.Path_Stop();
             this.Stage = Stage.Waiting_For_Combat;
             return;
         }
@@ -207,8 +230,8 @@ public sealed partial class AutoDuty
                 Vector3.Distance(Player.Position, recoveryStart) <= 1.5f)
             {
                 this.navigationRecoveryDestination = recoveryPath[^1];
-                VNavmesh_IPCSubscriber.Path_SetTolerance(0.25f);
-                VNavmesh_IPCSubscriber.Path_MoveTo(recoveryPath, false);
+                Navex_IPCSubscriber.Path_SetTolerance(0.25f);
+                Navex_IPCSubscriber.Path_MoveTo(recoveryPath, false);
                 Svc.Log.Warning($"Recovering incomplete route on collision-checked {(recoveryDrop ? "drop" : "ground")}: index={this.indexer}, points={recoveryPath.Count}, target={this.pathAction.Position}");
             }
             else
@@ -226,7 +249,7 @@ public sealed partial class AutoDuty
 
             if (!PlayerHelper.IsCasting && StuckHelper.IsStuck(out byte stuckCount))
             {
-                VNavmesh_IPCSubscriber.Path_Stop();
+                Navex_IPCSubscriber.Path_Stop();
                 if (Configuration.DutyConfig.Stuck.StuckReturn && stuckCount >= Configuration.DutyConfig.Stuck.StuckReturnX)
                 {
                     Svc.Log.Debug($"Using Stuck Return Action");
@@ -237,14 +260,14 @@ public sealed partial class AutoDuty
                         ActionManager.Instance()->UseAction(ActionType.Action, 6); // Chat.ExecuteCommand("/return");
                         SchedulerHelper.ScheduleAction("StuckHelperReturnInsurance", () =>
                                                                                      {
-                                                                                         VNavmesh_IPCSubscriber.Path_Stop();
+                                                                                         Navex_IPCSubscriber.Path_Stop();
                                                                                          ActionManager.Instance()->UseAction(ActionType.Action, 6); //Chat.ExecuteCommand("/return");
                                                                                      }, () => ActionManager.Instance()->CastActionId != 6 &&
                                                                                               ActionManager.Instance()->GetActionStatus(ActionType.Action, 6) == 0 && PlayerHelper.IsReady, false);
 
                         SchedulerHelper.ScheduleAction("StuckHelperReturn", () =>
                                                                             {
-                                                                                VNavmesh_IPCSubscriber.Path_Stop();
+                                                                                Navex_IPCSubscriber.Path_Stop();
                                                                                 Plugin.Stage           = Stage.Revived;
                                                                                 DeathHelper.DeathState = PlayerLifeState.Revived;
 
@@ -260,7 +283,7 @@ public sealed partial class AutoDuty
                 }
                 else if (Configuration.DutyConfig.Stuck.RebuildNavmeshOnStuck && stuckCount >= Configuration.DutyConfig.Stuck.RebuildNavmeshAfterStuckXTimes)
                 {
-                    VNavmesh_IPCSubscriber.GetNav_Rebuild();
+                    Navex_IPCSubscriber.GetNav_Rebuild();
                 }
 
                 this.Stage = Stage.Idle;
@@ -273,14 +296,16 @@ public sealed partial class AutoDuty
         if (this.navigationRecoveryDestination is { } recoveryDestination &&
             ObjectHelper.GetDistanceToPlayer(recoveryDestination) <= 0.5f)
         {
-            VNavmesh_IPCSubscriber.Path_Stop();
+            Navex_IPCSubscriber.Path_Stop();
             Svc.Log.Info($"Ground route rejoined navmesh: index={this.indexer}, target={this.pathAction.Position}");
             this.Stage = Stage.Reading_Path;
             return;
         }
-        bool reachedDestination = ObjectHelper.GetDistanceToPlayer(this.pathAction.Position) <= arrivalTolerance;
-        if (!reachedDestination && !VNavmesh_IPCSubscriber.SimpleMove_PathfindInProgress &&
-            !VNavmesh_IPCSubscriber.Path_IsRunning && VNavmesh_IPCSubscriber.Path_NumWaypoints == 0 &&
+
+        float distToTarget = ObjectHelper.GetDistanceToPlayer(this.pathAction.Position);
+        bool reachedDestination = distToTarget <= arrivalTolerance;
+        if (!reachedDestination && !Navex_IPCSubscriber.SimpleMove_PathfindInProgress &&
+            !Navex_IPCSubscriber.Path_IsRunning && Navex_IPCSubscriber.Path_NumWaypoints == 0 &&
             EzThrottler.Throttle("RetryIncompleteRoute", 1000))
         {
             if (this.navigationRetryIndex != this.indexer)
@@ -290,20 +315,41 @@ public sealed partial class AutoDuty
             }
             if (++this.navigationRetryCount > 3)
             {
-                Svc.Log.Error($"Route destination not reached: index={this.indexer}, player={Player.Position}, target={this.pathAction.Position}. Navigation paused without advancing the route.");
-                this.Stage = Stage.Paused;
-                return;
+                if (this.pathAction.Name.Equals("Boss"))
+                {
+                    Svc.Log.Warning($"Boss route destination reached boundary (dist={distToTarget:F2}): index={this.indexer}, entering Boss action instead of pausing.");
+                    Navex_IPCSubscriber.Path_Stop();
+                    this.Stage = Stage.Action;
+                    return;
+                }
+
+                if (distToTarget <= 2.5f)
+                {
+                    Svc.Log.Warning($"Route destination close enough after retries (dist={distToTarget:F2}): index={this.indexer}, advancing step.");
+                    reachedDestination = true;
+                }
+                else
+                {
+                    Svc.Log.Warning($"Route destination not reached (dist={distToTarget:F2}): index={this.indexer}, player={Player.Position}, target={this.pathAction.Position}. Rebuilding Navex and retrying.");
+                    this.navigationRetryCount = 0;
+                    Navex_IPCSubscriber.GetNav_Rebuild();
+                    this.Stage = Stage.Reading_Path;
+                    return;
+                }
             }
-            if (this.navigationRetryCount == 1 && PlayerHelper.IsReady &&
-                this.pathAction.Name is "MoveTo" or "Boss" or "StopForCombat")
+            else if (this.navigationRetryCount == 1 && PlayerHelper.IsReady &&
+                     this.pathAction.Name is "MoveTo" or "Boss" or "StopForCombat")
             {
                 this.navigationRecovery = GroundPathRecovery.FindPath(Player.Position, this.pathAction.Position);
                 Svc.Log.Warning($"Checking ground route recovery: index={this.indexer}, target={this.pathAction.Position}");
                 return;
             }
-            Svc.Log.Warning($"Retrying incomplete route: index={this.indexer}, attempt={this.navigationRetryCount}, target={this.pathAction.Position}");
-            this.Stage = Stage.Reading_Path;
-            return;
+            else
+            {
+                Svc.Log.Warning($"Retrying incomplete route: index={this.indexer}, attempt={this.navigationRetryCount}, target={this.pathAction.Position}");
+                this.Stage = Stage.Reading_Path;
+                return;
+            }
         }
 
         if (reachedDestination &&
@@ -317,7 +363,7 @@ public sealed partial class AutoDuty
             }
             else
             {
-                VNavmesh_IPCSubscriber.Path_Stop();
+                Navex_IPCSubscriber.Path_Stop();
                 this.Stage = Stage.Action;
             }
 
@@ -354,17 +400,14 @@ public sealed partial class AutoDuty
         if (ReflectionHelper.Avarice_Reflection.PositionalChanged(out Positional positional))
             BossMod_IPCSubscriber.SetPositional(positional);
 
-        if (this.pathAction.Name.Equals("Boss") && this.pathAction.Position != Vector3.Zero && ObjectHelper.GetDistanceToPlayer(this.pathAction.Position) < 50)
+        if (this.HasBossReadyForAction())
         {
-            if (ObjectHelper.GetBossObject(25) != null)
-            {
-                VNavmesh_IPCSubscriber.Path_Stop();
-                this.Stage = Stage.Action;
-                return;
-            }
+            Navex_IPCSubscriber.Path_Stop();
+            this.Stage = Stage.Action;
+            return;
         }
 
-        if (PartyHelper.PartyInCombat())
+        if (PlayerHelper.InCombat)
         {
             if (Plugin.pathAction?.Name != "Boss")
             {
@@ -382,10 +425,10 @@ public sealed partial class AutoDuty
                         if (EzThrottler.Throttle("CombatRangeCheck", 500))
                             foreach (IBattleChara? enemy in inCombatEnemies)
                             {
-                                Vector3? vector3 = VNavmesh_IPCSubscriber.Query_Mesh_PointOnFloor(enemy!.Position, false, 5f);
+                                Vector3? vector3 = Navex_IPCSubscriber.Query_Mesh_PointOnFloor(enemy!.Position, false, 5f);
                                 if (vector3.HasValue)
                                 {
-                                    VNavmesh_IPCSubscriber.SimpleMove_PathfindAndMoveTo(vector3.Value, false);
+                                    Navex_IPCSubscriber.SimpleMove_PathfindAndMoveTo(vector3.Value, false);
                                     return;
                                 }
                             }
@@ -394,7 +437,7 @@ public sealed partial class AutoDuty
                     }
                     else
                     {
-                        VNavmesh_IPCSubscriber.Path_Stop();
+                        Navex_IPCSubscriber.Path_Stop();
                     }
                 }
             }
@@ -413,8 +456,8 @@ public sealed partial class AutoDuty
                 {
                     int enemyCount = ObjectFunctions.GetAttackableEnemyCountAroundPoint(Svc.Targets.Target.Position, 15);
 
-                    if (!VNavmesh_IPCSubscriber.SimpleMove_PathfindInProgress && VNavmesh_IPCSubscriber.Path_IsRunning)
-                        VNavmesh_IPCSubscriber.Path_Stop();
+                    if (!Navex_IPCSubscriber.SimpleMove_PathfindInProgress && Navex_IPCSubscriber.Path_IsRunning)
+                        Navex_IPCSubscriber.Path_Stop();
 
                     if (enemyCount > 2)
                     {
@@ -428,16 +471,16 @@ public sealed partial class AutoDuty
                     }
                 }
             }
-            else if (!VNavmesh_IPCSubscriber.SimpleMove_PathfindInProgress && VNavmesh_IPCSubscriber.Path_IsRunning)
+            else if (!Navex_IPCSubscriber.SimpleMove_PathfindInProgress && Navex_IPCSubscriber.Path_IsRunning)
             {
-                VNavmesh_IPCSubscriber.Path_Stop();
+                Navex_IPCSubscriber.Path_Stop();
             }
         }
-        else if (!PartyHelper.PartyInCombat() && !VNavmesh_IPCSubscriber.SimpleMove_PathfindInProgress)
+        else if (!PlayerHelper.InCombat && !Navex_IPCSubscriber.SimpleMove_PathfindInProgress)
         {
             BossMod_IPCSubscriber.SetRange(Configuration.DutyConfig.BossMod.MaxDistanceToTargetFloat);
 
-            VNavmesh_IPCSubscriber.Path_Stop();
+            Navex_IPCSubscriber.Path_Stop();
             this.Stage = Stage.Reading_Path;
         }
     }
@@ -495,8 +538,8 @@ public sealed partial class AutoDuty
 
         this.DutyData = new DutyDataTemporary();
 
-        if (Configuration.DutyConfig.AutoManageVnavAlignCamera && !VNavmesh_IPCSubscriber.Path_GetAlignCamera)
-            VNavmesh_IPCSubscriber.Path_SetAlignCamera(true);
+        if (Configuration.DutyConfig.AutoManageVnavAlignCamera && !Navex_IPCSubscriber.Path_GetAlignCamera)
+            Navex_IPCSubscriber.Path_SetAlignCamera(true);
 
         if (Configuration is { DutyConfig: { AutoManageBossModAISettings: true, BossMod.UpdatePresetsAutomatically: true }})
         {
@@ -541,7 +584,7 @@ public sealed partial class AutoDuty
     private void CheckFinishing()
     {
         //we finished lets exit the duty or stop
-        if ((Configuration.DutyConfig.AutoExitDuty || this.currentLoop < Configuration.Meta.LoopTimes))
+        if (Configuration.DutyConfig.AutoExitDuty || this.currentLoop < Configuration.Meta.LoopTimes || JobLevelingManager.IsActive)
         {
             if (!this.Stage.EqualsAny(Stage.Stopped, Stage.Paused) &&
                 this.dutyState == DutyState.DutyComplete &&

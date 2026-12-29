@@ -10,8 +10,8 @@
     "Start": "Start",
     "Times": "Times",
     "NoPathFound": "No Path file was found for:\n{0}\n({1}.json)\nin the Paths Folder:\n{2}\nPlease download from:\n{3}\nor Create in the Build Tab",
-    "RequiresVNavmesh": "AutoDuty Requires VNavmesh plugin to be Installed and Loaded\nPlease add 3rd party repo:\nhttps://puni.sh/api/repository/veyn",
-    "RequiresBossMod": "AutoDuty Requires BossMod plugin to be Installed and Loaded\nPlease add 3rd party repo:\nhttps://puni.sh/api/repository/veyn",
+    "RequiresVNavmesh": "AutoDuty Requires Navex plugin to be Installed and Loaded\nPlease add 3rd party repo:\nhttps://plugins.atmoomen.top/pluginmaster.json",
+    "RequiresBossMod": "AutoDuty Requires BossModReborn plugin to be Installed and Loaded\nPlease add 3rd party repo:\nhttps://raw.githubusercontent.com/FFXIV-CombatReborn/CombatRebornRepo/main/pluginmaster.json",
     "RequiresRotation": "AutoDuty Requires a Rotation plugin to be Installed and Loaded (Either Wrath Combo, Rotation Solver Reborn, or BossMod AutoRotation)",
     "SelectMode": "Select Mode: ",
     "Run": "Run",
@@ -39,8 +39,8 @@
     "SelectSupportTrust": "Please select one of Support, Trust, Squadron or Regular\nto Populate the Duty List",
     "CurrentGearset": "Current Gearset",
     "Busy": "Busy...",
-    "RequiresVNavmeshAlt": "AutoDuty requires vnavmesh plugin to be installed and loaded for proper navigation and movement. Please add 3rd party repo:\nhttps://puni.sh/api/repository/veyn",
-    "RequiresBossModAlt": "AutoDuty requires BossMod plugin to be installed and loaded for proper mechanic handling. Please add 3rd party repo:\nhttps://puni.sh/api/repository/veyn",
+    "RequiresVNavmeshAlt": "AutoDuty requires Navex plugin to be installed and loaded for proper navigation and movement. Please add 3rd party repo:\nhttps://plugins.atmoomen.top/pluginmaster.json",
+    "RequiresBossModAlt": "AutoDuty requires BossModReborn plugin to be installed and loaded for proper mechanic handling. Please add 3rd party repo:\nhttps://raw.githubusercontent.com/FFXIV-CombatReborn/CombatRebornRepo/main/pluginmaster.json",
     "DungeonsRemaining": "Dungeons Remaining: {0}",
     "DungeonsRemainingExplanation": "An estimate of how many more dungeons you can still run before reaching the daily limit of 100 duties.",
     "CurrentVariantPath": "Current variant path",
@@ -197,6 +197,23 @@
     "Playlist": {
       "DeleteHelp": "Deletes the saved Playlist\nHold ctrl to enable",
       "SaveHelp": "Saves the current Playlist with the name written\nHold ctrl to enable"
+    },
+    "JobLeveling": {
+      "Title": "Multi-Job Leveling",
+      "Enable": "Enable Multi-Job Leveling Queue",
+      "Help": "Automatically switches through the configured combat gearsets and levels each job to its target level.",
+      "Empty": "No leveling targets configured.",
+      "AllComplete": "All configured job leveling targets are already complete.",
+      "InvalidTarget": "Leveling target #{0} is invalid or its gearset no longer exists.",
+      "SwitchFailed": "Failed to switch to gearset #{0}.",
+      "NoDuty": "No eligible leveling duty found for gearset #{0}.",
+      "InvalidGearset": "Invalid Gearset #{0}",
+      "Remove": "Remove",
+      "TargetLevel": "Target Lv",
+      "StopAfter": "Stop after this job",
+      "Add": "Add gearset...",
+      "Progress": "Job Leveling {0}/{1}: {2} Lv.{3} -> {4}",
+      "RunsUntilTargets": "Runs until all job targets reach their target levels"
     }
   }
 }

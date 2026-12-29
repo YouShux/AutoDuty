@@ -69,8 +69,8 @@
         "UseDefaultSettings": "Use Default BMAI Settings",
         "UseDefaultSettingsHelp": "Clicking this will reset your BMAI config to the default and *recommended* settings for AD"
       },
-      "AutoManageVnavCamera": "Auto Manage Vnav Align Camera",
-      "AutoManageVnavCameraHelp": "Autoduty will enable AlignCamera in VNav at the start of each duty, and disable it when done if it was not set.",
+      "AutoManageVnavCamera": "Auto Manage Navex Align Camera",
+      "AutoManageVnavCameraHelp": "AutoDuty will enable AlignCamera in Navex at the start of each duty, and disable it when done if it was not set.",
       "LootTreasure": "Loot Treasure Coffers",
       "SelectMethod": "Select Method: ",
       "LootBossTreasureOnly": "Loot Boss Treasure Only",
@@ -99,7 +99,7 @@
         "UsingAltRotation": "Using Alternative Rotation Plugin",
         "UsingAltRotationHelp": "You are deciding to use a plugin other than Wrath Combo, Rotation Solver or BossMod AutoRotation.",
         "UsingAltMovement": "Using Alternative Movement Plugin",
-        "UsingAltMovementHelp": "You are deciding to use a plugin other than Vnavmesh.",
+        "UsingAltMovementHelp": "You are deciding to use a plugin other than Navex.",
         "UsingAltBoss": "Using Alternative Boss Plugin",
         "UsingAltBossHelp": "You are deciding to use a plugin other than BossMod."
       }

@@ -1,14 +1,17 @@
 param(
-  [Parameter(Mandatory = $true)]
-  [string]$Version,
+  [string]$Version = "",
   [string]$Configuration = "Release",
   [string]$Project = "AutoDuty/AutoDuty.csproj"
 )
 
 Write-Host "Building AutoDuty $Configuration"
-Write-Host "AssemblyVersion: $Version"
+$buildArgs = @("build", "--configuration", $Configuration, $Project)
+if (-not [string]::IsNullOrWhiteSpace($Version)) {
+  Write-Host "Version: $Version"
+  $buildArgs += "-p:Version=$Version"
+}
 
-dotnet build --configuration $Configuration $Project -p:AssemblyVersion=$Version
+dotnet @buildArgs
 
 if ($LASTEXITCODE -ne 0) {
   Write-Error "dotnet build failed."

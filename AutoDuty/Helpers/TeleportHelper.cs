@@ -99,7 +99,12 @@ namespace AutoDuty.Helpers
                 return true;
 
             if (!PlayerHelper.IsCasting && EzThrottler.Throttle("TeleportAetheryte", 250))
-                TeleportAction(aetheryteId, subindex);
+            {
+                if (subindex == 0 && OmniToolbox_IPCSubscriber.HasTeleportStart)
+                    _ = OmniToolbox_IPCSubscriber.StartTeleportAsync(aetheryteId.ToString());
+                else
+                    TeleportAction(aetheryteId, subindex);
+            }
 
             return false;
         }
@@ -115,6 +120,13 @@ namespace AutoDuty.Helpers
         {
             if (aethernetName.IsNullOrEmpty() || !PlayerHelper.IsValid)
                 return true;
+
+            if (OmniToolbox_IPCSubscriber.HasTeleportStart)
+            {
+                if (EzThrottler.Throttle($"TeleportAethernet_{toTerritoryType}", 1000))
+                    _ = OmniToolbox_IPCSubscriber.StartTeleportAsync(aethernetName);
+                return false;
+            }
 
             if (!GenericHelpers.TryGetAddonByName("TelepotTown", out AtkUnitBase* addon) || !GenericHelpers.IsAddonReady(addon))
             {

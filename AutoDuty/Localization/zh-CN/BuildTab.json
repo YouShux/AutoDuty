@@ -45,6 +45,10 @@
     "Diff": "差值: ",
     "ConditionsWhile": "条件满足时持续执行：",
     "ConditionsUntil": "持续执行，直到条件满足：",
-    "NoPartyCoherency": "不要求靠近坦克"
+    "NoPartyCoherency": "不要求靠近坦克",
+    "LiveEditHelp": "副本运行中可暂停并直接编辑当前路径。",
+    "PauseAndEdit": "暂停并编辑",
+    "ResumeStep": "恢复步骤",
+    "SaveAndResume": "保存并继续"
   }
 }

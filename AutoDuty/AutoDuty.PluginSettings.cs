@@ -18,10 +18,6 @@ public sealed partial class AutoDuty
 {
     private void GetGeneralSettings()
     {
-        /*
-        if (Configuration.AutoManageVnavAlignCamera && VNavmesh_IPCSubscriber.IsEnabled && VNavmesh_IPCSubscriber.Path_GetAlignCamera())
-            _settingsActive |= SettingsActive.Vnav_Align_Camera_Off;
-        */
         if (YesAlready_IPCSubscriber.IsEnabled && YesAlready_IPCSubscriber.IsPluginEnabled)
             this.settingsActive |= SettingsActive.YesAlready;
 
@@ -33,13 +29,16 @@ public sealed partial class AutoDuty
 
     internal void SetGeneralSettings(bool on)
     {
+        if (on && ConfigurationMain.Instance.multibox.MultiBox)
+            return;
+
         if (!on)
             this.GetGeneralSettings();
 
         if (Configuration.DutyConfig.AutoManageVnavAlignCamera && this.settingsActive.HasFlag(SettingsActive.Vnav_Align_Camera_Off))
         {
-            Svc.Log.Debug($"Setting VnavAlignCamera: {on}");
-            VNavmesh_IPCSubscriber.Path_SetAlignCamera(on);
+            Svc.Log.Debug($"Setting NavexAlignCamera: {on}");
+            Navex_IPCSubscriber.Path_SetAlignCamera(on);
         }
         if (PandorasBox_IPCSubscriber.IsEnabled && this.settingsActive.HasFlag(SettingsActive.Pandora_Interact_Objects))
         {

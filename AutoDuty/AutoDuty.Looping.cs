@@ -24,7 +24,13 @@ public sealed partial class AutoDuty
 {
     public void Run(uint territoryType = 0, int loops = 0, bool startFromZero = true, bool bareMode = false)
     {
-        if(InDungeon)
+        if (!InDungeon && JobLevelingManager.Enabled && !JobLevelingManager.IsActive)
+        {
+            JobLevelingManager.Start(() => this.Run(territoryType, loops, startFromZero, bareMode));
+            return;
+        }
+
+        if (InDungeon)
             Configuration.Meta.AutoDutyModeEnum = AutoDutyMode.Looping;
 
         Svc.Log.Debug($"Run: territoryType={territoryType} loops={loops} bareMode={bareMode}");
@@ -72,7 +78,7 @@ public sealed partial class AutoDuty
         this.Stage =  Stage.Looping;
         this.States   |= PluginState.Looping;
         this.SetGeneralSettings(false);
-        VNavmesh_IPCSubscriber.SetMovementAllowed(true);
+        Navex_IPCSubscriber.SetMovementAllowed(true);
         this.taskManager.Abort();
         Svc.Log.Info($"Running {this.CurrentTerritoryContent.Name} {Configuration.Meta.LoopTimes} Times");
         if (!InDungeon)
@@ -97,13 +103,39 @@ public sealed partial class AutoDuty
                     loopAction.Run(ref queue);
                 }
 
+            if (Configuration.Meta.AutoDutyModeEnum == AutoDutyMode.Looping && this.LevelingEnabled)
+            {
+                SchedulerHelper.ScheduleAction("RunContinueAfterPreLoop", () =>
+                {
+                    if (this.States == PluginState.None || this.Stage == Stage.Stopped)
+                        return;
+
+                    if (!this.RefreshLevelingDutyForLoop())
+                        this.StopAndResetAll();
+                    else
+                        this.EnqueueFirstDutyRun(startFromZero);
+                }, () => this.States == PluginState.None || this.Stage == Stage.Stopped || !this.taskManager.IsBusy);
+                return;
+            }
+
+            this.taskManager.Enqueue(() => Svc.Log.Debug($"Queueing First Run"));
+            this.Queue(this.CurrentTerritoryContent!);
+        }
+
+        this.EnqueueFirstDutyRun(startFromZero);
+    }
+
+    private void EnqueueFirstDutyRun(bool startFromZero)
+    {
+        if (!InDungeon && Configuration.Meta.AutoDutyModeEnum == AutoDutyMode.Looping && this.LevelingEnabled)
+        {
             this.taskManager.Enqueue(() => Svc.Log.Debug($"Queueing First Run"));
             this.Queue(this.CurrentTerritoryContent!);
         }
 
         this.taskManager.Enqueue(() => Svc.Log.Debug($"Done Queueing-WaitDutyStarted, NavIsReady"));
-        this.taskManager.Enqueue(() => Svc.DutyState.IsDutyStarted,          "Run-WaitDutyStarted", new TaskManagerConfiguration(int.MaxValue));
-        this.taskManager.Enqueue(() => VNavmesh_IPCSubscriber.Nav_IsReady, "Run-WaitNavIsReady", new TaskManagerConfiguration(int.MaxValue));
+        this.taskManager.Enqueue(() => Svc.DutyState.IsDutyStarted, "Run-WaitDutyStarted", new TaskManagerConfiguration(int.MaxValue));
+        this.taskManager.Enqueue(() => Navex_IPCSubscriber.Nav_IsReady, "Run-WaitNavIsReady", new TaskManagerConfiguration(int.MaxValue));
         this.taskManager.Enqueue(() => Svc.Log.Debug($"Start Navigation"));
         this.taskManager.Enqueue(() => this.StartNavigation(startFromZero), "Run-StartNavigation");
 
@@ -116,6 +148,33 @@ public sealed partial class AutoDuty
                 Plugin.PlaylistCurrentEntry!.curCount = 0;
             }
         }
+    }
+
+    private bool RefreshLevelingDutyForLoop()
+    {
+        Svc.Log.Info("Leveling Enabled");
+        Content? duty = LevelingHelper.SelectHighestLevelingRelevantDuty(this.LevelingModeEnum);
+        if (duty == null)
+            return false;
+
+        if (this.LevelingModeEnum == LevelingMode.Support && Configuration.Meta.PreferTrustOverSupportLeveling && duty.ClassJobLevelRequired > 70)
+        {
+            this.levelingModeEnum = LevelingMode.Trust_Solo;
+            Configuration.Meta.dutyModeEnum = DutyMode.Trust;
+
+            Content? dutyTrust = LevelingHelper.SelectHighestLevelingRelevantDuty(this.LevelingModeEnum);
+            if (duty != dutyTrust)
+            {
+                Svc.Log.Info("Trust can't run highest support duty");
+                this.levelingModeEnum = LevelingMode.Support;
+                Configuration.Meta.dutyModeEnum = DutyMode.Support;
+            }
+        }
+
+        Svc.Log.Info($"Next Leveling Duty: {duty.Name} with {Configuration.Meta.dutyModeEnum} {this.levelingModeEnum}");
+        this.CurrentTerritoryContent = duty;
+        ContentPathsManager.DictionaryPaths[duty.TerritoryType].SelectPath(out this.currentPath);
+        return true;
     }
 
     internal void LoopTasks(bool queue = true, bool between = true)
@@ -147,70 +206,50 @@ public sealed partial class AutoDuty
             return;
         }
 
-        SchedulerHelper.ScheduleAction("LoopContinueTask", () =>
-                                                           {
-                                                               if (Plugin.States is PluginState.None)
-                                                                   return;
+        if (JobLevelingManager.IsActive)
+            JobLevelingManager.PrepareNextJob(ContinueLoop, this.LoopsCompleteActions);
+        else
+            ContinueLoop();
 
-                                                               if (Configuration.Meta.AutoDutyModeEnum == AutoDutyMode.Looping && this.LevelingEnabled)
-                                                               {
-                                                                   Svc.Log.Info("Leveling Enabled");
-                                                                   Content? duty = LevelingHelper.SelectHighestLevelingRelevantDuty(this.LevelingModeEnum);
-                                                                   if (duty != null)
-                                                                   {
-                                                                       if (this.LevelingModeEnum == LevelingMode.Support && Configuration.Meta.PreferTrustOverSupportLeveling && duty.ClassJobLevelRequired > 70)
-                                                                       {
-                                                                           this.levelingModeEnum           = LevelingMode.Trust_Solo;
-                                                                           Configuration.Meta.dutyModeEnum = DutyMode.Trust;
+        void ContinueLoop()
+        {
+            SchedulerHelper.ScheduleAction("LoopContinueTask", () =>
+            {
+                if (Plugin.States is PluginState.None)
+                    return;
 
-                                                                           Content? dutyTrust = LevelingHelper.SelectHighestLevelingRelevantDuty(this.LevelingModeEnum);
+                if (Configuration.Meta.AutoDutyModeEnum == AutoDutyMode.Looping && this.LevelingEnabled && !this.RefreshLevelingDutyForLoop())
+                {
+                    this.currentLoop = Configuration.Meta.LoopTimes;
+                    this.LoopsCompleteActions();
+                    return;
+                }
 
-                                                                           if (duty != dutyTrust)
-                                                                           {
-                                                                               Svc.Log.Info("Trust can't run highest support duty");
+                this.taskManager.Enqueue(() => Svc.Log.Debug($"Registering New Loop"));
 
-                                                                               this.levelingModeEnum           = LevelingMode.Support;
-                                                                               Configuration.Meta.dutyModeEnum = DutyMode.Support;
-                                                                           }
-                                                                       }
-
-                                                                       Svc.Log.Info($"Next Leveling Duty: {duty.Name} with {Configuration.Meta.dutyModeEnum} {this.levelingModeEnum}");
-                                                                       this.CurrentTerritoryContent = duty;
-                                                                       ContentPathsManager.DictionaryPaths[duty.TerritoryType].SelectPath(out this.currentPath);
-                                                                   }
-                                                                   else
-                                                                   {
-                                                                       this.currentLoop = Configuration.Meta.LoopTimes;
-                                                                       this.LoopsCompleteActions();
-                                                                       return;
-                                                                   }
-                                                               }
-
-                                                               this.taskManager.Enqueue(() => Svc.Log.Debug($"Registering New Loop"));
-
-                                                               this.Queue(this.CurrentTerritoryContent!);
-                                                               this.taskManager.Enqueue(() => Svc.Log.Debug($"Incrementing LoopCount, Setting Action Var, Wait for CorrectTerritory, PlayerIsValid, DutyStarted, and NavIsReady"));
-                                                               this.taskManager.Enqueue(() =>
-                                                                                        {
-                                                                                            if (Configuration.Meta.AutoDutyModeEnum == AutoDutyMode.Playlist)
-                                                                                            {
-                                                                                                this.currentLoop             = this.PlaylistCurrentEntry?.curCount ?? this.currentLoop + 1;
-                                                                                                Configuration.Meta.LoopTimes = this.PlaylistCurrentEntry?.count    ?? Configuration.Meta.LoopTimes;
-                                                                                            }
-                                                                                            else
-                                                                                            {
-                                                                                                this.currentLoop ++;
-                                                                                            }
-                                                                                        }, "Loop-IncrementCurrentLoop");
-                                                               this.taskManager.Enqueue(() => this.action = Loc.Get("Runtime.Status.Looping", this.CurrentTerritoryContent?.Name, this.currentLoop, Configuration.Meta.LoopTimes), "Loop-SetAction");
-                                                               this.taskManager.Enqueue(() => Svc.ClientState.TerritoryType == this.CurrentTerritoryContent?.TerritoryType, "Loop-WaitCorrectTerritory",
-                                                                                        new TaskManagerConfiguration(int.MaxValue));
-                                                               this.taskManager.Enqueue(() => PlayerHelper.IsValid,                 "Loop-WaitPlayerValid", new TaskManagerConfiguration(int.MaxValue));
-                                                               this.taskManager.Enqueue(() => Svc.DutyState.IsDutyStarted,          "Loop-WaitDutyStarted", new TaskManagerConfiguration(int.MaxValue));
-                                                               this.taskManager.Enqueue(() => VNavmesh_IPCSubscriber.Nav_IsReady, "Loop-WaitNavReady", new TaskManagerConfiguration(int.MaxValue));
-                                                               this.taskManager.Enqueue(() => Svc.Log.Debug($"StartNavigation"));
-                                                               this.taskManager.Enqueue(() => this.StartNavigation(true), "Loop-StartNavigation");
-                                                           }, () => !MultiboxUtility.MultiboxBlockingNextStep);
+                this.Queue(this.CurrentTerritoryContent!);
+                this.taskManager.Enqueue(() => Svc.Log.Debug($"Incrementing LoopCount, Setting Action Var, Wait for CorrectTerritory, PlayerIsValid, DutyStarted, and NavIsReady"));
+                this.taskManager.Enqueue(() =>
+                {
+                    if (Configuration.Meta.AutoDutyModeEnum == AutoDutyMode.Playlist)
+                    {
+                        this.currentLoop = this.PlaylistCurrentEntry?.curCount ?? this.currentLoop + 1;
+                        Configuration.Meta.LoopTimes = this.PlaylistCurrentEntry?.count ?? Configuration.Meta.LoopTimes;
+                    }
+                    else
+                    {
+                        this.currentLoop++;
+                    }
+                }, "Loop-IncrementCurrentLoop");
+                this.taskManager.Enqueue(() => this.action = Loc.Get("Runtime.Status.Looping", this.CurrentTerritoryContent?.Name, this.currentLoop, Configuration.Meta.LoopTimes), "Loop-SetAction");
+                this.taskManager.Enqueue(() => Svc.ClientState.TerritoryType == this.CurrentTerritoryContent?.TerritoryType, "Loop-WaitCorrectTerritory", new TaskManagerConfiguration(int.MaxValue));
+                this.taskManager.Enqueue(() => PlayerHelper.IsValid, "Loop-WaitPlayerValid", new TaskManagerConfiguration(int.MaxValue));
+                this.taskManager.Enqueue(() => Svc.DutyState.IsDutyStarted, "Loop-WaitDutyStarted", new TaskManagerConfiguration(int.MaxValue));
+                this.taskManager.Enqueue(() => Navex_IPCSubscriber.Nav_IsReady, "Loop-WaitNavReady", new TaskManagerConfiguration(int.MaxValue));
+                this.taskManager.Enqueue(() => Svc.Log.Debug($"StartNavigation"));
+                this.taskManager.Enqueue(() => this.StartNavigation(true), "Loop-StartNavigation");
+            }, () => !MultiboxUtility.MultiboxBlockingNextStep && !this.taskManager.IsBusy);
+        }
     }
 
     private void LoopsCompleteActions()

@@ -26,7 +26,6 @@ using System.Globalization;
 using System.Linq;
 using System.Numerics;
 using System.Reflection;
-using static Helpers.RepairNPCHelper;
 using static Windows.ConfigTab;
 
 [Flags]
@@ -236,6 +235,18 @@ public class AutoEquipLoopActionConfig : ActiveLoopActionConfig<AutoEquipHelper,
 
     [JsonProperty] public bool GearsetterOldToInventory { get; set; }
 
+    [JsonProperty] public bool BuyVendorGearForLeveling { get; set; }
+
+    protected override void RunInternal(ref bool queue)
+    {
+        if (this.ShouldRun())
+        {
+            ActiveHelper.EnqueueActiveHelper<AutoEquipHelper, AutoEquipLoopActionConfig>(this);
+            if (this.BuyVendorGearForLeveling && Plugin.LevelingEnabled && AutoDuty.Configuration.Meta.AutoDutyModeEnum == AutoDutyMode.Looping)
+                ActiveHelper.EnqueueActiveHelper<LevelingVendorGearHelper, AutoEquipLoopActionConfig>(this);
+        }
+    }
+
     public override void OnGuiSettings()
     {
         
@@ -288,6 +299,17 @@ public class AutoEquipLoopActionConfig : ActiveLoopActionConfig<AutoEquipHelper,
         }
 
         ImGui.Unindent();
+
+        using (ImGuiHelper.RequiresPlugin(ExternalPlugin.OmniToolbox, "AutoEquipOmniToolbox", inline: true))
+        {
+            bool buyVendorGear = this.BuyVendorGearForLeveling;
+            if (ImGui.Checkbox(Loc.Get("LoopActions.AutoEquip.BuyVendorGearForLeveling"), ref buyVendorGear))
+            {
+                this.BuyVendorGearForLeveling = buyVendorGear;
+                ConfigurationProfileV2.Save();
+            }
+        }
+        ImGuiComponents.HelpMarker(Loc.Get("LoopActions.AutoEquip.BuyVendorGearForLevelingHelp"));
     }
 }
 
@@ -296,13 +318,12 @@ public class RepairLoopActionConfig : ActiveLoopActionConfig<RepairHelper, Repai
     static RepairLoopActionConfig() =>
         LoopActionCategory = LoopActionCategory.Pre;
 
-    public override string OverlayName => Loc.Get("Overlay.Button.Repair");
+    public override ExternalPlugin RequiredPlugins => ExternalPlugin.OmniToolbox;
+    public override string         OverlayName     => Loc.Get("Overlay.Button.Repair");
 
-    [JsonProperty] public uint           AutoRepairPct      { get; set; } = 50;
-    [JsonProperty] public bool           AutoRepairSelf     { get; set; }
-    [JsonProperty] public RepairNpcData? PreferredRepairNPC { get; set; }
-
-    private static string preferredNPCSearchInput = "";
+    [JsonProperty] public uint                           AutoRepairPct      { get; set; } = 50;
+    [JsonProperty] public bool                           AutoRepairSelf     { get; set; }
+    [JsonProperty] public RepairNPCHelper.RepairNpcData? PreferredRepairNPC { get; set; }
 
     public override bool ShouldRun() => base.ShouldRun() && InventoryHelper.CanRepair(this.AutoRepairPct);
 
@@ -338,61 +359,13 @@ public class RepairLoopActionConfig : ActiveLoopActionConfig<RepairHelper, Repai
         }
 
         ImGui.PopItemWidth();
-        if (!this.AutoRepairSelf)
-        {
-            ImGui.Text(Loc.Get("LoopActions.Repair.PreferredRepairNPC"));
-            ImGuiComponents.HelpMarker(Loc.Get("LoopActions.Repair.PreferredRepairNPCHelp"));
-            ImGui.PushItemWidth(ImGui.GetContentRegionAvail().X);
-            string preferredNPCName = this.PreferredRepairNPC is { } preferredNPC
-                                          ? Svc.Data.GetExcelSheet<ENpcResident>().GetRowOrDefault(preferredNPC.DataId)?.Singular.ToString() ?? preferredNPC.Name
-                                          : string.Empty;
-            if (ImGui.BeginCombo("##PreferredRepair", this.PreferredRepairNPC != null ?
-                                     $"{CultureInfo.InvariantCulture.TextInfo.ToTitleCase(preferredNPCName.ToLowerInvariant())} ({Svc.Data.GetExcelSheet<TerritoryType>()?.GetRowOrDefault(this.PreferredRepairNPC.TerritoryType)?.PlaceName.ValueNullable?.Name.ToString()})  ({MapHelper.ConvertWorldXZToMap(this.PreferredRepairNPC.Position.ToVector2(), Svc.Data.GetExcelSheet<TerritoryType>().GetRow(this.PreferredRepairNPC.TerritoryType).Map.Value!).X.ToString("0.0", CultureInfo.InvariantCulture)}, {MapHelper.ConvertWorldXZToMap(this.PreferredRepairNPC.Position.ToVector2(), Svc.Data.GetExcelSheet<TerritoryType>().GetRow(this.PreferredRepairNPC.TerritoryType).Map.Value).Y.ToString("0.0", CultureInfo.InvariantCulture)})" :
-                                     Loc.Get("LoopActions.Repair.GrandCompanyInn")))
-            {
-                if (ImGui.Selectable(Loc.Get("LoopActions.Repair.GrandCompanyInn"), this.PreferredRepairNPC == null))
-                {
-                    this.PreferredRepairNPC = null;
-                    ConfigurationProfileV2.Save();
-                }
-
-                ImGui.SetNextItemWidth(ImGui.GetContentRegionAvail().X);
-                ImGui.InputTextWithHint("##PreferredRepairSearch", Loc.Get("LoopActions.Repair.NPCSearchHint"), ref preferredNPCSearchInput, 100);
-
-                foreach (RepairNpcData repairNPC in RepairNPCs.Where(x =>
-                                                                         string.IsNullOrEmpty(preferredNPCSearchInput)                                         ||
-                                                                         x.Name.Contains(preferredNPCSearchInput, StringComparison.InvariantCultureIgnoreCase) ||
-                                                                         (Svc.Data.GetExcelSheet<TerritoryType>()?.GetRowOrDefault(x.TerritoryType)?.PlaceName.ValueNullable?.Name.ToString().Contains(preferredNPCSearchInput, StringComparison.InvariantCultureIgnoreCase) ?? false)))
-                {
-                    if (repairNPC.TerritoryType <= 0)
-                    {
-                        ImGui.Text(CultureInfo.InvariantCulture.TextInfo.ToTitleCase(repairNPC.Name.ToLowerInvariant()));
-                        continue;
-                    }
-
-                    TerritoryType? territoryType = Svc.Data.GetExcelSheet<TerritoryType>()?.GetRow(repairNPC.TerritoryType);
-
-                    if (territoryType == null) continue;
-
-                    if (ImGui.Selectable($"{CultureInfo.InvariantCulture.TextInfo.ToTitleCase(repairNPC.Name.ToLowerInvariant())} ({territoryType.Value.PlaceName.ValueNullable?.Name.ToString()})  ({MapHelper.ConvertWorldXZToMap(repairNPC.Position.ToVector2(), territoryType.Value.Map.Value!).X.ToString("0.0", CultureInfo.InvariantCulture)}, {MapHelper.ConvertWorldXZToMap(repairNPC.Position.ToVector2(), territoryType.Value.Map.Value!).Y.ToString("0.0", CultureInfo.InvariantCulture)})", this.PreferredRepairNPC == repairNPC))
-                    {
-                        this.PreferredRepairNPC = repairNPC;
-                        ConfigurationProfileV2.Save();
-                    }
-                }
-
-                ImGui.EndCombo();
-            }
-
-            ImGui.PopItemWidth();
-        }
         ImGui.Unindent();
     }
 }
 
 public class AutoRetainerLoopActionConfig : ActiveLoopActionConfig<AutoRetainerHelper, AutoRetainerLoopActionConfig>
 {
-    public override ExternalPlugin RequiredPlugins => ExternalPlugin.AutoRetainer;
+    public override ExternalPlugin RequiredPlugins => ExternalPlugin.OmniToolbox;
     public override string OverlayName => Loc.Get("Overlay.Button.AutoRetainer");
 
     [JsonProperty] public SummoningBellLocations PreferredSummoningBellEnum { get; set; } = SummoningBellLocations.Inn;
@@ -457,7 +430,7 @@ public class AutoRetainerMultiModeLoopActionConfig : ActiveLoopActionConfig<Auto
 public class DiscardItemsLoopActionConfig : ActiveLoopActionConfig<DiscardHelper, DiscardItemsLoopActionConfig>
 {
     protected override bool           HasConfig       => false;
-    public override    ExternalPlugin RequiredPlugins => ExternalPlugin.AutoRetainer;
+    public override    ExternalPlugin RequiredPlugins => ExternalPlugin.OmniToolbox;
     public override string OverlayName => Loc.Get("Overlay.Button.Discard");
 
     public override void OnGuiSettings() => 
@@ -538,7 +511,8 @@ public class GlamourLoopActionConfig : ActiveLoopActionConfig<GlamourChestHelper
 
 public class ExtractLoopActionConfig : ActiveLoopActionConfig<ExtractHelper, ExtractLoopActionConfig>
 {
-    public override string OverlayName => Loc.Get("Overlay.Button.Extract");
+    public override ExternalPlugin RequiredPlugins => ExternalPlugin.OmniToolbox;
+    public override string         OverlayName     => Loc.Get("Overlay.Button.Extract");
 
     [JsonProperty] public bool AutoExtractAll { get; set; }
 
@@ -561,7 +535,7 @@ public class ExtractLoopActionConfig : ActiveLoopActionConfig<ExtractHelper, Ext
 
 public class GCTurnInLoopActionConfig : ActiveLoopActionConfig<GCTurninHelper, GCTurnInLoopActionConfig>
 {
-    public override ExternalPlugin RequiredPlugins => ExternalPlugin.AutoRetainer;
+    public override ExternalPlugin RequiredPlugins => ExternalPlugin.OmniToolbox;
     public override string         OverlayName     => Loc.Get("Overlay.Button.TurnIn");
 
     [JsonProperty] public bool SlotsLeftBool { get; set; }
@@ -590,13 +564,6 @@ public class GCTurnInLoopActionConfig : ActiveLoopActionConfig<GCTurninHelper, G
                 ConfigurationProfileV2.Save();
             }
         }
-
-        bool gcTurninUseTicket = this.UseTicket;
-        if (ImGui.Checkbox(Loc.Get("LoopActions.GCTurnIn.UseGCAetheryteTicket"), ref gcTurninUseTicket))
-        {
-            this.UseTicket = gcTurninUseTicket;
-            ConfigurationProfileV2.Save();
-        }
     }
 }
 
@@ -621,20 +588,23 @@ public class DesynthLoopActionConfig : ActiveLoopActionConfig<DesynthHelper, Des
 
         if (this.SkillUp)
         {
-            ImGui.Indent();
-            ImGui.Text(Loc.Get("LoopActions.Desynth.ItemLevelLimit"));
-            ImGuiComponents.HelpMarker(Loc.Get("LoopActions.Desynth.ItemLevelLimitHelp"));
             ImGui.SameLine();
-            ImGui.PushItemWidth(ImGui.GetContentRegionAvail().X);
+            ImGui.PushItemWidth(150f);
 
+            ImGui.Text("|");
+            ImGui.SameLine();
             int autoDesynthSkillUp = this.SkillUpLimit;
             if (ImGui.SliderInt("##AutoDesynthSkillUpLimit", ref autoDesynthSkillUp, 0, 50))
             {
                 this.SkillUpLimit = Math.Clamp(autoDesynthSkillUp, 0, 50);
                 ConfigurationProfileV2.Save();
             }
+
+            ImGuiComponents.HelpMarker(Loc.Get("LoopActions.Desynth.ItemLevelLimitHelp"));
+            ImGui.SameLine();
+            ImGui.Text(Loc.Get("LoopActions.Desynth.ItemLevelLimit"));
+
             ImGui.PopItemWidth();
-            ImGui.Unindent();
         }
 
         bool desynthNQOnly = this.NQOnly;
@@ -863,7 +833,10 @@ public class RetireLoopActionConfig : LoopActionConfig<RetireLoopActionConfig>
         }
 
         Plugin.taskManager.EnqueueDelay(50);
-        Plugin.taskManager.Enqueue(() => GotoHousingHelper.State != ActionState.Running && GotoBarracksHelper.State != ActionState.Running && GotoInnHelper.State != ActionState.Running && !Lifestream_IPCSubscriber.IsBusy,
+        Plugin.taskManager.Enqueue(() => GotoHousingHelper.State != ActionState.Running &&
+                                         GotoBarracksHelper.State != ActionState.Running &&
+                                         GotoInnHelper.State != ActionState.Running &&
+                                         (!Lifestream_IPCSubscriber.IsEnabled || !Lifestream_IPCSubscriber.IsBusy),
                                    "Loop-WaitGotoComplete", new TaskManagerConfiguration(int.MaxValue));
     }
 
@@ -874,14 +847,17 @@ public class RetireLoopActionConfig : LoopActionConfig<RetireLoopActionConfig>
         {
             foreach (RetireLocation retireLocation in Enum.GetValues(typeof(RetireLocation)))
             {
-                bool disabled = retireLocation == RetireLocation.FC_Estate && (!Lifestream_IPCSubscriber.IsEnabled || !Lifestream_IPCSubscriber.IsEstateRegistered(true)) ||
-                                retireLocation == RetireLocation.Personal_Home && (!Lifestream_IPCSubscriber.IsEnabled || !Lifestream_IPCSubscriber.IsEstateRegistered(false));
+                bool fcAvailable = TeleportHelper.FCEstateTeleportId != 0 || (Lifestream_IPCSubscriber.IsEnabled && Lifestream_IPCSubscriber.IsEstateRegistered(true));
+                bool homeAvailable = TeleportHelper.PersonalHomeTeleportId != 0 || (Lifestream_IPCSubscriber.IsEnabled && Lifestream_IPCSubscriber.IsEstateRegistered(false));
+                bool disabled = (retireLocation == RetireLocation.FC_Estate && !fcAvailable) ||
+                                (retireLocation == RetireLocation.Personal_Home && !homeAvailable) ||
+                                (retireLocation == RetireLocation.Lifestream_Auto && !Lifestream_IPCSubscriber.IsEnabled);
 
                 using ImRaii.DisabledDisposable _ = ImRaii.Disabled(disabled);
 
-                ImGuiHelper.EndUnconditionally? x = retireLocation is RetireLocation.FC_Estate or RetireLocation.Personal_Home or RetireLocation.Lifestream_Auto ? ImGuiHelper.RequiresPlugin(ExternalPlugin.Lifestream, "LoopActionRetireEnum", inline: true) : null;
+                ImGuiHelper.EndUnconditionally? x = retireLocation == RetireLocation.Lifestream_Auto ? ImGuiHelper.RequiresPlugin(ExternalPlugin.Lifestream, "LoopActionRetireEnum", inline: true) : null;
 
-                if (ImGui.Selectable(retireLocation.ToLocalizedString() + (disabled ? " | " + Loc.Get("LoopActions.Retire.LifestreamNotRegistered") : string.Empty), this.RetireLocationEnum == retireLocation))
+                if (ImGui.Selectable(retireLocation.ToLocalizedString() + (disabled && retireLocation == RetireLocation.Lifestream_Auto ? " | " + Loc.Get("LoopActions.Retire.LifestreamNotRegistered") : string.Empty), this.RetireLocationEnum == retireLocation))
                 {
                     this.RetireLocationEnum = retireLocation;
                     ConfigurationProfileV2.Save();
@@ -1156,10 +1132,10 @@ public class WaitLoopActionConfig : LoopActionConfig<WaitLoopActionConfig>
     {
         Plugin.taskManager.EnqueueDelay(this.WaitTime);
 
-        if(this.WaitOnPlugins.HasFlag(WaitPlugins.Lifestream))
-            Plugin.taskManager.Enqueue(() => !Lifestream_IPCSubscriber.IsBusy);
-        if(this.WaitOnPlugins.HasFlag(WaitPlugins.SND))
-            Plugin.taskManager.Enqueue(() => !SND_IPCSubscriber.AnyMacroRunning);
+        if (this.WaitOnPlugins.HasFlag(WaitPlugins.Lifestream))
+            Plugin.taskManager.Enqueue(() => !Lifestream_IPCSubscriber.IsEnabled || !Lifestream_IPCSubscriber.IsBusy);
+        if (this.WaitOnPlugins.HasFlag(WaitPlugins.SND))
+            Plugin.taskManager.Enqueue(() => !SND_IPCSubscriber.IsEnabled || !SND_IPCSubscriber.AnyMacroRunning);
     }
 
     public override void OnGuiSettings()

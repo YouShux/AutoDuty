@@ -83,7 +83,7 @@ namespace AutoDuty.Helpers
                 return;
             }
 
-            if (GotoHelper.State == ActionState.Running || Lifestream_IPCSubscriber.IsBusy)
+            if (GotoHelper.State == ActionState.Running || (Lifestream_IPCSubscriber.IsEnabled && Lifestream_IPCSubscriber.IsBusy))
                 return;
 
             Plugin.action = Loc.Get("Runtime.Status.Housing", Loc.Get($"ConfigTab.Enums.RetireLocation.{whichHousing}"));

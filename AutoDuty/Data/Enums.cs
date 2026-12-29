@@ -366,6 +366,7 @@
             Pandora              = 1 << 10,
             GlamourLog           = 1 << 11,
             Knightshopper        = 1 << 12,
+            OmniToolbox          = 1 << 13,
         }
 
         public enum ConditionType

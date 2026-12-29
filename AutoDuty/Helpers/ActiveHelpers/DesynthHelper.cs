@@ -10,6 +10,7 @@ using FFXIVClientStructs.FFXIV.Component.GUI;
 namespace AutoDuty.Helpers
 {
     using ECommons.MathHelpers;
+    using ECommons.UIHelpers;
     using FFXIVClientStructs.FFXIV.Client.UI.Misc;
     using global::AutoDuty.Configurations;
     using global::AutoDuty.IPC;
@@ -25,7 +26,12 @@ namespace AutoDuty.Helpers
         public override string[]? Commands { get; init; } = ["desynth"];
         public override string? CommandDescription { get; init; } = "Desynth's items in your inventory";
 
-        protected override string[] AddonsToClose { get; } = ["Desynth", "SalvageResult", "SalvageDialog", "SalvageItemSelector"];
+        protected override string[] AddonsToClose { get; } = ["Desynth", "SalvageResult", "SalvageDialog", "SalvageItemSelector", "SalvageAutoDialog"];
+
+        private unsafe sealed class ReaderSalvageAutoDialog(AtkUnitBase* addon) : AtkReader(addon)
+        {
+            public bool Salvaging => this.ReadBool(27) ?? false;
+        }
 
         internal override void Start()
         {
@@ -106,6 +112,16 @@ namespace AutoDuty.Helpers
             if (PlayerHelper.IsOccupied)
                 return;
 
+            if (GenericHelpers.TryGetAddonByName("SalvageAutoDialog", out AtkUnitBase* addonAutoDialog) && GenericHelpers.IsAddonReady(addonAutoDialog))
+            {
+                ReaderSalvageAutoDialog reader = new(addonAutoDialog);
+                if (reader.Salvaging)
+                    return;
+
+                addonAutoDialog->Close(true);
+                return;
+            }
+
             if (GenericHelpers.TryGetAddonByName("SalvageResult", out AtkUnitBase* addonSalvageResult) && GenericHelpers.IsAddonReady(addonSalvageResult))
             {
                 this.DebugLog("Closing SalvageResult");
@@ -115,6 +131,7 @@ namespace AutoDuty.Helpers
             else if (GenericHelpers.TryGetAddonByName("SalvageDialog", out AtkUnitBase* addonSalvageDialog) && GenericHelpers.IsAddonReady(addonSalvageDialog))
             {
                 this.DebugLog("Confirming SalvageDialog");
+                AddonHelper.FireCallBack(addonSalvageDialog, true, 13, true);
                 AddonHelper.FireCallBack(addonSalvageDialog, true, 15, this.ActionConfig.NQOnly);
                 AddonHelper.FireCallBack(addonSalvageDialog, true, 0,  false);
                 return;

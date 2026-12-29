@@ -2,7 +2,7 @@
   "Author": "Herculezz, erdelf, YouShu",
   "Name": "AutoDuty CN",
   "Punchline": "自动排本与副本导航（仅支持在线安装）",
-  "Description": "自动排队、运行副本并循环执行。需要 BossMod Reborn、vnavmesh CN 和战斗循环插件。",
+  "Description": "自动排队、运行副本并循环执行。需要 BossMod Reborn、Navex、OmniToolbox 和战斗循环插件。",
   "InternalName": "AutoDuty",
   "DalamudApiLevel": "15",
   "MinimumDalamudVersion": "15.0.0.0",

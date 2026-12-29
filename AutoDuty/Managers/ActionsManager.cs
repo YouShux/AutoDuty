@@ -353,7 +353,7 @@ namespace AutoDuty.Managers
             int wait = 100;
             if (action.Arguments.Count > 1 && int.TryParse(action.Arguments[1], out int parsedWait) && parsedWait > 0)
                 wait = parsedWait;
-            taskManager.Enqueue(() => VNavmesh_IPCSubscriber.Path_MoveTo([position], false), "Start-JumpTo-Move");
+            taskManager.Enqueue(() => Navex_IPCSubscriber.Path_MoveTo([position], false), "Start-JumpTo-Move");
 
             taskManager.Enqueue(() => EzThrottler.Throttle("JumpTo", Convert.ToInt32(wait)), "JumpTo-Wait");
             taskManager.Enqueue(() => EzThrottler.Check("JumpTo"),                           "JumpTo-Wait", new TaskManagerConfiguration(Convert.ToInt32(wait)));
@@ -565,16 +565,16 @@ namespace AutoDuty.Managers
                                     if (Svc.Targets.Target != null && gameObjects.Contains(Svc.Targets.Target))
                                     {
                                         if(GetDistanceToPlayer(Svc.Targets.Target) < 30)
-                                            VNavmesh_IPCSubscriber.Path_Stop();
+                                            Navex_IPCSubscriber.Path_Stop();
                                         return false;
                                     }
 
                                     IGameObject target = gameObjects.OrderBy(GetDistanceToPlayer).First();
 
                                     if (this.TargetCheck(target) && GetDistanceToPlayer(target) < 30)
-                                        VNavmesh_IPCSubscriber.Path_Stop();
+                                        Navex_IPCSubscriber.Path_Stop();
                                     else
-                                        VNavmesh_IPCSubscriber.SimpleMove_PathfindAndMoveTo(target.Position, false);
+                                        Navex_IPCSubscriber.SimpleMove_PathfindAndMoveTo(target.Position, false);
 
                                     return false;
                                 }, "KillInRange-Main", new TaskManagerConfiguration(int.MaxValue));
@@ -625,8 +625,8 @@ namespace AutoDuty.Managers
                 else
                 {
                     Svc.Log.Debug($"InteractableCheck: Interacting with {gameObject!.Name} at {gameObject.Position} which is {GetDistanceToPlayer(gameObject)} away, because game object is not null: {gameObject != null} and IsTargetable: {gameObject!.IsTargetable} and IsValid: {gameObject.IsValid()}");
-                    if (VNavmesh_IPCSubscriber.Path_IsRunning)
-                        VNavmesh_IPCSubscriber.Path_Stop();
+                    if (Navex_IPCSubscriber.Path_IsRunning)
+                        Navex_IPCSubscriber.Path_Stop();
                     InteractWithObject(gameObject);
                 };
             }
@@ -678,8 +678,8 @@ namespace AutoDuty.Managers
             taskManager.EnqueueDelay(100);
             taskManager.Enqueue(() =>
                                 {
-                                    if (VNavmesh_IPCSubscriber.Path_IsRunning)
-                                        VNavmesh_IPCSubscriber.Path_Stop();
+                                    if (Navex_IPCSubscriber.Path_IsRunning)
+                                        Navex_IPCSubscriber.Path_Stop();
                                 });
         }
 
@@ -726,9 +726,12 @@ namespace AutoDuty.Managers
                  output = RegexHelper.ObjectIdRegex().Match(input).Captures.First().Value : 
                  output = string.Empty) != string.Empty;
 
+        private static bool IsCurrentDutyCompleted() =>
+            Plugin.dutyState == DutyState.DutyComplete;
+
         private static bool BossCheck()
         {
-            if (!Svc.Condition[ConditionFlag.InCombat])
+            if (!Svc.Condition[ConditionFlag.InCombat] || IsCurrentDutyCompleted())
                 return true;
 
             if (EzThrottler.Throttle("PositionalChecker", 25) && ReflectionHelper.Avarice_Reflection.PositionalChanged(out Positional positional))
@@ -739,6 +742,12 @@ namespace AutoDuty.Managers
 
         private static bool BossFindCheck(Vector3 bossPosition)
         {
+            if (IsCurrentDutyCompleted())
+            {
+                Plugin.DutyData?.bossObject = null;
+                return true;
+            }
+
             if (Plugin.Stage == Stage.Paused || !IsReady || Plugin.DutyData == null)
                 return false;
 
@@ -753,33 +762,47 @@ namespace AutoDuty.Managers
             return true;
         }
 
-        private static bool BossMoveCheck(Vector3 bossPosition)
+        private static unsafe bool BossMoveCheck(Vector3 bossPosition)
         {
+            if (IsCurrentDutyCompleted())
+            {
+                Navex_IPCSubscriber.Path_Stop();
+                return true;
+            }
+
             if (Plugin.Stage == Stage.Paused)
                 return false;
 
             // Observe combat before refreshing the target: a defeated boss may already have disappeared.
             if (Svc.Condition[ConditionFlag.InCombat])
             {
-                VNavmesh_IPCSubscriber.Path_Stop();
+                Navex_IPCSubscriber.Path_Stop();
                 return true;
             }
 
             IBattleChara? boss = Plugin.DutyData?.bossObject;
             if (boss != null && boss.IsValid() && (boss.IsDead || boss.CurrentHp == 0))
             {
-                VNavmesh_IPCSubscriber.Path_Stop();
+                Navex_IPCSubscriber.Path_Stop();
                 Svc.Log.Info($"Boss defeated before combat wait: {boss.Name.TextValue}, DataId={boss.BaseId}");
+                return true;
+            }
+
+            if (boss != null && boss.IsValid() && ((FFXIVClientStructs.FFXIV.Client.Game.Character.BattleChara*)boss.Struct())->InCombat)
+            {
+                Navex_IPCSubscriber.Path_Stop();
                 return true;
             }
 
             if (!IsReady)
                 return false;
 
-            if (boss == null || !boss.IsValid() || !boss.IsTargetable)
+            if (boss == null || !boss.IsValid() || !boss.IsTargetable || !IsBoss(boss))
             {
                 if (!BossFindCheck(bossPosition))
                     return false;
+                if (IsCurrentDutyCompleted())
+                    return true;
                 boss = Plugin.DutyData!.bossObject!;
             }
 
@@ -787,24 +810,31 @@ namespace AutoDuty.Managers
                 Svc.Targets.Target = boss;
 
             if (GetBattleDistanceToPlayer(boss) <= JobRange)
-                VNavmesh_IPCSubscriber.Path_Stop();
+                Navex_IPCSubscriber.Path_Stop();
             else
                 MovementHelper.Move(boss, lastPointTollerance: Player.Object!.HitboxRadius + boss.HitboxRadius + JobRange);
             return false;
         }
 
+        private static void PauseBossOnTimeout(TaskManagerTask task, ref long remainingTimeMS)
+        {
+            if (IsCurrentDutyCompleted())
+            {
+                Plugin.DutyData?.bossObject = null;
+                Svc.Log.Info($"Boss step {task.Name} skipped because duty is already completed.");
+                return;
+            }
+
+            Plugin.Stage = Stage.Paused;
+            Plugin.previousStage = Stage.Reading_Path;
+            Plugin.DutyData?.bossObject = null;
+            Plugin.action = $"Boss step timed out: {task.Name}. Resume to retry.";
+            Svc.Log.Warning(Plugin.action);
+        }
+
         private static TaskManagerConfiguration BossWaitConfiguration() => new(60_000, abortOnTimeout: true, timeoutSilently: false)
         {
-            OnTaskTimeout = (TaskManagerTask task, ref long remainingTimeMS) =>
-            {
-                // Keep the failed step for an explicit resume instead of skipping this boss.
-                remainingTimeMS = 60_000;
-                if (!IsReady)
-                    return;
-
-                Svc.Log.Error($"Boss step timed out: {task.Name}, index={Plugin.indexer}, player={Player.Position}, boss={Plugin.DutyData?.bossObject?.Name.TextValue ?? "none"}. Navigation paused; the boss step has not been skipped.");
-                Plugin.Stage = Stage.Paused;
-            }
+            OnTaskTimeout = PauseBossOnTimeout
         };
 
         private void BossLoot(List<IGameObject>? gameObjects, int index)
@@ -815,7 +845,10 @@ namespace AutoDuty.Managers
                 return;
             }
 
-            taskManager.Enqueue(() => MovementHelper.Move(gameObjects[index], 0.25f, 1f), "BossLoot-MoveToChest");
+            IGameObject chest = gameObjects[index];
+            taskManager.Enqueue(() => MovementHelper.Move(chest, 0.25f, 1f), "BossLoot-MoveToChest");
+            if (OmniToolbox_IPCSubscriber.HasOpenTreasure)
+                taskManager.Enqueue(() => { _ = OmniToolbox_IPCSubscriber.OpenTreasureAsync(chest.EntityId); }, "BossLoot-OmniOpenChest");
             this.Wait(250);
             
             taskManager.Enqueue(() =>
@@ -834,13 +867,25 @@ namespace AutoDuty.Managers
             int index = 0;
             List<IGameObject>? treasureCofferObjects = null;
             Plugin.skipTreasureCoffer = false;
-            this.StopForCombat(true, false);
-            taskManager.Enqueue(() => BossFindCheck(action.Position), "Boss-GetBossObject", BossWaitConfiguration());
-            taskManager.Enqueue(() => Plugin.action      = Loc.Get("Runtime.Status.Boss", Plugin.DutyData?.bossObject?.Name.TextValue ?? ""),                                                         "Boss-SetActionVar");
-            taskManager.Enqueue(() => Svc.Targets.Target = Plugin.DutyData?.bossObject,                                                                                          "Boss-SetTarget");
-            taskManager.Enqueue(() => BossMoveCheck(action.Position), "Boss-ApproachAndWaitForCombat", BossWaitConfiguration());
-            taskManager.Enqueue(() => BossCheck(),                                                                                                                               "Boss-BossCheck", new TaskManagerConfiguration(int.MaxValue));
-            taskManager.Enqueue(() => { Plugin.DutyData?.bossObject = null; },                                                                                                   "Boss-ClearBossObject");
+            if (IsCurrentDutyCompleted())
+            {
+                Svc.Log.Info("Duty already completed; skipping boss engagement.");
+                Plugin.DutyData?.bossObject = null;
+            }
+            else
+            {
+                this.StopForCombat(true, false);
+                taskManager.Enqueue(() => BossFindCheck(action.Position), "Boss-GetBossObject", BossWaitConfiguration());
+                taskManager.Enqueue(() => Plugin.action = Loc.Get("Runtime.Status.Boss", Plugin.DutyData?.bossObject?.Name.TextValue ?? ""), "Boss-SetActionVar");
+                taskManager.Enqueue(() =>
+                {
+                    if (!IsCurrentDutyCompleted() && Plugin.DutyData?.bossObject is { } boss && IsBoss(boss))
+                        Svc.Targets.Target = boss;
+                }, "Boss-SetTarget");
+                taskManager.Enqueue(() => BossMoveCheck(action.Position), "Boss-ApproachAndWaitForCombat", BossWaitConfiguration());
+                taskManager.Enqueue(() => BossCheck(), "Boss-BossCheck", new TaskManagerConfiguration(int.MaxValue));
+                taskManager.Enqueue(() => { Plugin.DutyData?.bossObject = null; }, "Boss-ClearBossObject");
+            }
 
             if (Configuration.DutyConfig.LootTreasure)
             {
@@ -1212,8 +1257,8 @@ namespace AutoDuty.Managers
                                                     IGameObject? target = ObjectHelper.GetObjectByDataId(uint.Parse(action.Arguments[1]));
                                                     if (target != null)
                                                     {
-                                                        if(!InCombat && !VNavmesh_IPCSubscriber.Path_IsRunning)
-                                                            VNavmesh_IPCSubscriber.SimpleMove_PathfindAndMoveTo(target.Position, false);
+                                                        if(!InCombat && !Navex_IPCSubscriber.Path_IsRunning)
+                                                            Navex_IPCSubscriber.SimpleMove_PathfindAndMoveTo(target.Position, false);
 
                                                         
                                                         if(Player.Object != null && Player.Object.Health < 0.75f)

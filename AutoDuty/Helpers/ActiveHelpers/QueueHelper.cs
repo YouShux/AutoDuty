@@ -243,32 +243,28 @@ namespace AutoDuty.Helpers
             if (this._addonContentsFinder->AtkValuesCount <= 18)
                 return;
 
-            string? selectedDutyName = this._addonContentsFinder->AtkValues[18].GetValueAsString()?.Replace("\u0002\u001a\u0002\u0002\u0003", string.Empty).Replace("\u0002\u001a\u0002\u0001\u0003", string.Empty).Replace("\u0002\u001f\u0001\u0003", "\u2013");
-            if (selectedDutyName != _content!.Name && !string.IsNullOrEmpty(selectedDutyName))
+            StdVector<ContentsId> selected = AgentContentsFinder.Instance()->SelectedContent;
+            if (selected.Count > 1 || (selected.Count == 1 && selected.First().Id != _content!.ContentFinderCondition))
             {
-                Svc.Log.Debug($"Queue Helper - We have {selectedDutyName} selected, not {_content.Name}, Clearing.");
+                Svc.Log.Debug($"Queue Helper - We have {selected.First().Id} selected, not {_content!.Name}, Clearing.");
                 AddonHelper.FireCallBack((AtkUnitBase*)this._addonContentsFinder, true, 12, 1);
                 return;
             }
 
-            if (string.IsNullOrEmpty(selectedDutyName))
+            if (selected.Count == 0)
             {
                 Svc.Log.Debug("Queue Helper - Checking Duty");
                 SelectDuty(this._addonContentsFinder);
                 return;
             }
 
-            if (selectedDutyName == _content.Name)
-            {
-                this._allConditionsMetToJoin = true;
-                Svc.Log.Debug("Queue Helper - All Conditions Met, Clicking Join");
-                AddonHelper.FireCallBack((AtkUnitBase*)this._addonContentsFinder, true, 12, 0);
+            this._allConditionsMetToJoin = true;
+            Svc.Log.Debug("Queue Helper - All Conditions Met, Clicking Join");
+            AddonHelper.FireCallBack((AtkUnitBase*)this._addonContentsFinder, true, 12, 0);
 
-                if(MultiboxUtility.Config is { MultiBox: true, Host: true })
-                    MultiboxUtility.Server.Queue();
-                return;
-            }
-            Svc.Log.Debug("end");
+            if (MultiboxUtility.Config is { MultiBox: true, Host: true })
+                MultiboxUtility.Server.Queue();
+            return;
         }
 
         public delegate bool QueueNoviceTutorialDelegate(uint tutorialRowId);

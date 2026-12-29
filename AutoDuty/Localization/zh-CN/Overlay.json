@@ -24,8 +24,8 @@
       "PlaySound": "音效"
     },
     "Tooltip": {
-      "TurnIn": "点击前往大国防联军补给处，并调用 AutoRetainer 的军票上缴功能",
-      "TurnInMissing": "军票上缴功能需要安装 AutoRetainer 插件。获取地址：https://love.puni.sh/ment.json",
+      "TurnIn": "点击调用 OmniToolbox 自动军票上缴",
+      "TurnInMissing": "军票上缴功能需要安装 OmniToolbox 插件。",
       "Desynth": "点击分解背包中的所有可分解物品",
       "Extract": "点击精制魔晶石",
       "ExtractMissing": "魔晶石精制需要完成任务：物尽其用",

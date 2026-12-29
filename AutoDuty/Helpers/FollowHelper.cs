@@ -30,7 +30,7 @@ namespace AutoDuty.Helpers
                 {
                     _updateHooked = false;
                     Svc.Framework.Update -= FollowUpdate;
-                    VNavmesh_IPCSubscriber.Path_Stop();
+                    Navex_IPCSubscriber.Path_Stop();
                 }
             }
         }
@@ -62,9 +62,9 @@ namespace AutoDuty.Helpers
 
             if (ObjectHelper.GetDistanceToPlayer(_followTarget) >= _followDistance)
             {
-                VNavmesh_IPCSubscriber.Path_Stop();
+                Navex_IPCSubscriber.Path_Stop();
                 List<Vector3> _followTargetList = [_followTarget.Position];
-                VNavmesh_IPCSubscriber.Path_MoveTo(_followTargetList, false);
+                Navex_IPCSubscriber.Path_MoveTo(_followTargetList, false);
             }
         }
     }

@@ -57,10 +57,30 @@ namespace AutoDuty.Windows
         internal static unsafe void DrawBuildTab()
         {
             SetCurrentTabName("BuildTab");
-            using (ImRaii.Disabled(Plugin.States.HasFlag(PluginState.Navigating) || Plugin.States.HasFlag(PluginState.Looping)))
+            using (ImRaii.Disabled((Plugin.States.HasFlag(PluginState.Looping) && !Plugin.States.HasFlag(PluginState.Navigating)) || (InDungeon && !PlayerHelper.IsReady)))
             {
                 if (InDungeon)
                 {
+                    if (Plugin.States.HasFlag(PluginState.Navigating))
+                    {
+                        ImGui.TextWrapped(Loc.Get("BuildTab.LiveEditHelp"));
+                        if (Plugin.Stage != Stage.Paused)
+                        {
+                            if (ImGui.Button(Loc.Get("BuildTab.PauseAndEdit")))
+                                Plugin.PauseForPathEdit();
+                        }
+                        else
+                        {
+                            int step = Plugin.indexer;
+                            ImGui.SetNextItemWidth(120 * ImGuiHelpers.GlobalScale);
+                            if (ImGui.InputInt(Loc.Get("BuildTab.ResumeStep"), ref step, 0, 0))
+                            {
+                                Plugin.PauseForPathEdit();
+                                Plugin.indexer = Math.Clamp(step, 0, Math.Max(0, Plugin.Actions.Count - 1));
+                            }
+                        }
+                    }
+
                     DrawPathElements();
                     DrawSeperator();
                     DrawButtons();
@@ -80,7 +100,7 @@ namespace AutoDuty.Windows
 
         private static void DrawPathElements()
         {
-            using ImRaii.DisabledDisposable d = ImRaii.Disabled(!InDungeon || Plugin.Stage > 0 || !Player.Available);
+            using ImRaii.DisabledDisposable d = ImRaii.Disabled(!InDungeon || !Player.Available);
             ImGui.Text(Loc.Get("BuildTab.BuildPath", Svc.ClientState.TerritoryType,
                                ContentHelper.DictionaryContent.TryGetValue(Svc.ClientState.TerritoryType, out Classes.Content? content) ? content.Name : TerritoryName.GetTerritoryName(Svc.ClientState.TerritoryType)));
 
@@ -93,8 +113,11 @@ namespace AutoDuty.Windows
 
             Vector2 textL = ImGui.CalcTextSize(".json");
             ImGui.SetNextItemWidth(ImGui.GetContentRegionAvail().X - textL.Length());
-            if (ImGui.InputText("##BuildPathFileName", ref path, 100) && !path.Equals(pathOrg))
-                Plugin.pathFile = $"{Plugin.pathsDirectory.FullName}{Path.DirectorySeparatorChar}{idText}{path}.json";
+            using (ImRaii.Disabled(Plugin.States.HasFlag(PluginState.Navigating) || Plugin.States.HasFlag(PluginState.Looping)))
+            {
+                if (ImGui.InputText("##BuildPathFileName", ref path, 100) && !path.Equals(pathOrg))
+                    Plugin.pathFile = $"{Plugin.pathsDirectory.FullName}{Path.DirectorySeparatorChar}{idText}{path}.json";
+            }
 
             ImGui.SameLine(0);
             ImGui.Text(Loc.Get("BuildTab.JsonExtension"));
@@ -110,6 +133,7 @@ namespace AutoDuty.Windows
         {
             if (ImGui.Button(Loc.Get("BuildTab.AddPos")))
             {
+                Plugin.PauseForPathEdit();
                 _scrollBottom = true;
                 Plugin.Actions.Add(new PathAction { Name = "MoveTo", Position = Player.Position });
             }
@@ -129,6 +153,7 @@ namespace AutoDuty.Windows
 
                     if (ImGui.Selectable($"{Loc.DisplayText(item.actionName)}###{item.actionName}"))
                     {
+                        Plugin.PauseForPathEdit();
                         _buildListSelected = -1;
                         _actionText        = item.actionName;
                         _addActionButton   = Loc.Get("BuildTab.Add");
@@ -181,64 +206,56 @@ namespace AutoDuty.Windows
             }
 
             ImGui.SameLine(0, 5);
-            if (ImGuiEx.ButtonWrapped(Loc.Get("BuildTab.ClearPath")))
+            using (ImRaii.Disabled(Plugin.States.HasFlag(PluginState.Navigating)))
             {
-                Plugin.Actions.Clear();
-                ClearAll();
+                if (ImGuiEx.ButtonWrapped(Loc.Get("BuildTab.ClearPath")))
+                {
+                    Plugin.Actions.Clear();
+                    ClearAll();
+                }
             }
 
             ImGuiComponents.HelpMarker(Loc.Get("BuildTab.ClearPathTooltip"));
             ImGui.SameLine(0, 5);
             if (ImGuiEx.ButtonWrapped(Loc.Get("BuildTab.SavePath")))
-                try
-                {
-                    if (Plugin.Actions.Count < 1)
-                    {
-                        Svc.Log.Error(Loc.Get("BuildTab.SavePathError"));
-                        return;
-                    }
-
-                    Svc.Log.Info(Loc.Get("BuildTab.SavingPath", Plugin.pathFile));
-
-                    PathFile? pathFile = null;
-
-                    if (DictionaryPaths.TryGetValue(Svc.ClientState.TerritoryType, out ContentPathContainer? container))
-                    {
-                        DutyPath? dutyPath = container.Paths.FirstOrDefault(dp => dp.FilePath == Plugin.pathFile);
-                        if (dutyPath != null)
-                        {
-                            pathFile = dutyPath.PathFile;
-                            if (pathFile.Meta.LastUpdatedVersion < Plugin.Version || _changelog.Length > 0)
-                            {
-                                pathFile.Meta.Changelog.Add(new PathFileChangelogEntry
-                                                            {
-                                                                Version = Plugin.Version,
-                                                                Change  = _changelog
-                                                            });
-                                _changelog = string.Empty;
-                            }
-                        }
-                    }
-
-                    pathFile ??= new PathFile();
-
-                    pathFile.Actions = [.. Plugin.Actions];
-                    string json = JsonConvert.SerializeObject(pathFile, ConfigurationMain.JsonSerializerSettings);
-                    File.WriteAllText(Plugin.pathFile, json);
-                    Plugin.currentPath = 0;
-                }
-                catch (Exception e)
-                {
-                    Svc.Log.Error(e.ToString());
-                    //throw;
-                }
+                SavePath();
 
             ImGuiComponents.HelpMarker(Loc.Get("BuildTab.SavePathTooltip"));
+            if (Plugin.States.HasFlag(PluginState.Navigating))
+            {
+                ImGui.SameLine(0, 5);
+                using (ImRaii.Disabled(ActionWindow.IsOpen))
+                {
+                    if (ImGuiEx.ButtonWrapped(Loc.Get("BuildTab.SaveAndResume")) && SavePath())
+                        Plugin.Stage = Stage.Reading_Path;
+                }
+            }
+
             ImGui.SameLine(0, 5);
             if (ImGuiEx.ButtonWrapped(Loc.Get("BuildTab.LoadPath")))
             {
-                Plugin.LoadPath();
-                ClearAll();
+                try
+                {
+                    Plugin.PauseForPathEdit();
+                    if (Plugin.States.HasFlag(PluginState.Navigating))
+                    {
+                        PathFile? loaded = JsonConvert.DeserializeObject<PathFile>(File.ReadAllText(Plugin.pathFile), ConfigurationMain.JsonSerializerSettings);
+                        if (loaded == null || loaded.Actions.Count == 0)
+                            throw new InvalidDataException(Loc.Get("BuildTab.SavePathError"));
+                        Plugin.Actions = loaded.Actions;
+                        Plugin.indexer = Math.Clamp(Plugin.indexer, 0, Plugin.Actions.Count - 1);
+                    }
+                    else
+                    {
+                        Plugin.LoadPath();
+                    }
+                    ClearAll();
+                    ActionWindow.Close();
+                }
+                catch (Exception ex)
+                {
+                    Svc.Log.Error(ex.ToString());
+                }
             }
 
             ImGuiComponents.HelpMarker(Loc.Get("BuildTab.LoadPathTooltip"));
@@ -250,6 +267,52 @@ namespace AutoDuty.Windows
                     if (ImGuiEx.ButtonWrapped(Loc.Get("BuildTab.OpenFile")))
                         Process.Start("explorer", Plugin.pathFile ?? string.Empty);
                 }
+            }
+        }
+
+        private static bool SavePath()
+        {
+            try
+            {
+                if (Plugin.Actions.Count < 1)
+                {
+                    Svc.Log.Error(Loc.Get("BuildTab.SavePathError"));
+                    return false;
+                }
+
+                Plugin.PauseForPathEdit();
+                Svc.Log.Info(Loc.Get("BuildTab.SavingPath", Plugin.pathFile));
+
+                PathFile? pathFile = null;
+
+                if (DictionaryPaths.TryGetValue(Svc.ClientState.TerritoryType, out ContentPathContainer? container))
+                {
+                    DutyPath? dutyPath = container.Paths.FirstOrDefault(dp => dp.FilePath == Plugin.pathFile);
+                    if (dutyPath != null)
+                        pathFile = dutyPath.PathFile;
+                }
+
+                pathFile ??= new PathFile();
+
+                if (pathFile.Meta.LastUpdatedVersion < Plugin.Version || _changelog.Length > 0)
+                {
+                    pathFile.Meta.Changelog.Add(new PathFileChangelogEntry
+                                                {
+                                                    Version = Plugin.Version,
+                                                    Change  = _changelog
+                                                });
+                    _changelog = string.Empty;
+                }
+
+                pathFile.Actions = [.. Plugin.Actions];
+                string json = JsonConvert.SerializeObject(pathFile, ConfigurationMain.JsonSerializerSettings);
+                File.WriteAllText(Plugin.pathFile, json);
+                return true;
+            }
+            catch (Exception e)
+            {
+                Svc.Log.Error(e.ToString());
+                return false;
             }
         }
 
@@ -280,9 +343,9 @@ namespace AutoDuty.Windows
                             }
                             else
                             {
+                                Plugin.PauseForPathEdit();
                                 _comment = item.Value.Name.Equals($"<-- Comment -->", StringComparison.InvariantCultureIgnoreCase);
                                 _actionText = item.Value.Name;
-                                //_positionText      = _position.ToCustomString();
                                 _buildListSelected = item.Index;
                                 _addActionButton   = Loc.Get("BuildTab.Modify");
 
@@ -290,7 +353,7 @@ namespace AutoDuty.Windows
                             }
                         }
 
-                        if (ImGui.IsItemClicked(ImGuiMouseButton.Right))
+                        if (ImGui.IsItemClicked(ImGuiMouseButton.Right) && (!Plugin.States.HasFlag(PluginState.Navigating) || Plugin.Actions.Count > 1))
                         {
                             _deleteItem      = true;
                             _deleteItemIndex = item.Index;
@@ -328,7 +391,13 @@ namespace AutoDuty.Windows
 
                     if (dragIndex.HasValue && dragNext is >= 0 && dragNext < Plugin.Actions.Count)
                     {
+                        Plugin.PauseForPathEdit();
                         (Plugin.Actions[dragNext.Value], Plugin.Actions[dragIndex.Value]) = (Plugin.Actions[dragIndex.Value], Plugin.Actions[dragNext.Value]);
+
+                        if (Plugin.indexer == dragIndex.Value)
+                            Plugin.indexer = dragNext.Value;
+                        else if (Plugin.indexer == dragNext.Value)
+                            Plugin.indexer = dragIndex.Value;
 
                         _buildListSelected = dragNext.Value;
                         ImGui.ResetMouseDragDelta();
@@ -341,7 +410,12 @@ namespace AutoDuty.Windows
 
                     if (_deleteItem)
                     {
+                        Plugin.PauseForPathEdit();
                         Plugin.Actions.RemoveAt(_deleteItemIndex);
+                        if (Plugin.indexer > _deleteItemIndex)
+                            Plugin.indexer--;
+                        if (Plugin.States.HasFlag(PluginState.Navigating) && Plugin.Actions.Count > 0)
+                            Plugin.indexer = Math.Clamp(Plugin.indexer, 0, Plugin.Actions.Count - 1);
                         _deleteItemIndex = -1;
                         _deleteItem      = false;
                     }
@@ -350,7 +424,12 @@ namespace AutoDuty.Windows
                     {
                         PathAction clone = Plugin.Actions[_duplicateItemIndex].JSONClone(ConfigurationMain.JsonSerializerSettings);
                         if (clone != null)
+                        {
+                            Plugin.PauseForPathEdit();
                             Plugin.Actions.Insert(_duplicateItemIndex, clone);
+                            if (Plugin.indexer >= _duplicateItemIndex)
+                                Plugin.indexer++;
+                        }
                         _duplicateItem = false;
                     }
                 }
@@ -387,6 +466,7 @@ namespace AutoDuty.Windows
             if (_action == null)
                 return;
 
+            Plugin.PauseForPathEdit();
             if(_comment)
             {
                 _action.Position   = Vector3.Zero;

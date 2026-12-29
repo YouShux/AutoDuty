@@ -24,8 +24,8 @@
       "PlaySound": "Sound"
     },
     "Tooltip": {
-      "TurnIn": "Click to Goto GC Turnin and Invoke AutoRetainer's GC Turnin",
-      "TurnInMissing": "GC Turnin Requires AutoRetainer plugin. Get @ https://love.puni.sh/ment.json",
+      "TurnIn": "Click to invoke OmniToolbox GC Turnin",
+      "TurnInMissing": "GC Turnin Requires OmniToolbox plugin.",
       "Desynth": "Click to Desynth all Items in Inventory",
       "Extract": "Click to Extract Materia",
       "ExtractMissing": "Materia Extraction requires having completed quest: Forging the Spirit",

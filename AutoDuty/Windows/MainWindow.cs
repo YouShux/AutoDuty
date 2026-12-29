@@ -33,7 +33,7 @@ public sealed class MainWindow : Window, IDisposable
     private static string openTabName = "";
 
     public MainWindow() : base(
-        $"AutoDuty v0.0.0.{Plugin.Version}###Autoduty")
+        $"AutoDuty v{Plugin.DisplayVersion}###Autoduty")
     {
         this.SizeConstraints = new WindowSizeConstraints
                                {
@@ -69,6 +69,12 @@ public sealed class MainWindow : Window, IDisposable
 
     internal static void LoopsConfig()
     {
+        if (JobLevelingManager.Enabled)
+        {
+            ImGui.Text(Loc.Get("MainTab.JobLeveling.RunsUntilTargets"));
+            return;
+        }
+
         using ImRaii.DisabledDisposable _ = ImRaii.Disabled(MultiboxUtility.Config.MultiBox && !MultiboxUtility.Config.Host);
 
         int loopTimes = AutoDuty.Configuration.Meta.LoopTimes;
@@ -235,8 +241,8 @@ public sealed class MainWindow : Window, IDisposable
 
 
         bool valid = (BossMod_IPCSubscriber.IsEnabled  || AutoDuty.Configuration.DutyConfig.UsingAlternativeBossPlugin)     &&
-                     (VNavmesh_IPCSubscriber.IsEnabled || AutoDuty.Configuration.DutyConfig.UsingAlternativeMovementPlugin) &&
-                     (BossMod_IPCSubscriber.IsEnabled  || AutoDuty.Configuration.DutyConfig.UsingAlternativeRotationPlugin);
+                     (Navex_IPCSubscriber.IsEnabled    || AutoDuty.Configuration.DutyConfig.UsingAlternativeMovementPlugin) &&
+                     ((BossMod_IPCSubscriber.IsEnabled && (!BossMod_IPCSubscriber.IsRebornEnabled || Wrath_IPCSubscriber.IsEnabled || RSR_IPCSubscriber.IsEnabled)) || AutoDuty.Configuration.DutyConfig.UsingAlternativeRotationPlugin);
 
         if (!valid)
             openTab = "Info";

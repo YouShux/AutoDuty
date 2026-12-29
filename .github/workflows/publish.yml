@@ -33,7 +33,7 @@ jobs:
         run: dotnet restore
 
       - name: Build Project
-        run: dotnet build --configuration Release AutoDuty/AutoDuty.csproj -p:Version=${{ github.ref_name }} -p:AssemblyVersion=${{ github.ref_name }} -p:FileVersion=${{ github.ref_name }} -p:OnlineInstallOnly=true
+        run: dotnet build --configuration Release AutoDuty/AutoDuty.csproj -p:Version=${{ github.ref_name }} -p:OnlineInstallOnly=true
 
       - name: 'Upload to GitHub release'
         run: |

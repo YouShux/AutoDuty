@@ -82,8 +82,8 @@ namespace AutoDuty.Helpers
 
             if (GenericHelpers.TryGetAddonByName("SelectYesno", out AtkUnitBase* addonSelectYesno))
                 addonSelectYesno->Close(true);
-            if (VNavmesh_IPCSubscriber.IsEnabled && VNavmesh_IPCSubscriber.Path_IsRunning)
-                VNavmesh_IPCSubscriber.Path_Stop();
+            if (Navex_IPCSubscriber.IsEnabled && Navex_IPCSubscriber.Path_IsRunning)
+                Navex_IPCSubscriber.Path_Stop();
         }
 
         private static uint          territoryType      = 0;
@@ -112,7 +112,7 @@ namespace AutoDuty.Helpers
             if (!Player.Available)
                 return;
 
-            if (!PlayerHelper.IsValid || PlayerHelper.IsCasting || PlayerHelper.IsJumping || !VNavmesh_IPCSubscriber.Nav_IsReady)
+            if (!PlayerHelper.IsValid || PlayerHelper.IsCasting || PlayerHelper.IsJumping || !Navex_IPCSubscriber.Nav_IsReady)
                 return;
 
             if (InDungeon)

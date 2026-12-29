@@ -48,16 +48,19 @@ Settings can be accessed via the Plugin Installer or using the chat command `/ad
 
 Additionally, the following plugins are required. Right-click the name of the plugin and copy the URL to use it to add to your repositories in-game.
 
-- [vnavmesh](https://puni.sh/api/repository/veyn): Automatic navigation with waypoints
-- [Wrath Combo](https://github.com/PunishXIV/WrathCombo) or [Rotation Solver Reborn](https://raw.githubusercontent.com/FFXIV-CombatReborn/CombatRebornRepo/main/pluginmaster.json): Automatic rotation execution, all jobs supported
-- [Veyn's Boss Mod](https://puni.sh/api/repository/veyn) or [BossmodReborn](https://raw.githubusercontent.com/FFXIV-CombatReborn/CombatRebornRepo/main/pluginmaster.json): Automatic fight execution for bosses
+- [Navex](https://plugins.atmoomen.top/pluginmaster.json): Automatic navigation with waypoints
+- [OmniToolbox](https://raw.githubusercontent.com/YouShux/DalamudPlugins/main/Pluginmaster.json): Provides repair, materia extraction, GC turn-in, retainer collection, item management, vendor gear purchase, treasure opening, and teleport via IPC
+- [BossModReborn](https://raw.githubusercontent.com/FFXIV-CombatReborn/CombatRebornRepo/main/pluginmaster.json): Automatic fight execution for bosses
+- [Rotation Solver Reborn](https://raw.githubusercontent.com/FFXIV-CombatReborn/CombatRebornRepo/main/pluginmaster.json) (or BossMod AutoRotation / Wrath Combo): Automatic rotation execution
 
 ## Optional Plugins
 
-The following plugins are optional. They integrate with AutoDuty well and in some cases can be triggered by AD itself.
+The following plugins are optional for extended workflows not covered by OmniToolbox.
 
-- [Gearsetter](https://plugins.carvel.li): Automatically finds equipment upgrades in your inventory
-- [AutoRetainer](https://love.puni.sh/ment.json): Automatically manages your retainers and submersibles as well as sends them out on ventures
+- [Gearsetter](https://plugins.carvel.li) / [Stylist](https://raw.githubusercontent.com/NightmareXIV/MyDalamudPlugins/main/pluginmaster.json): Inventory-wide equipment recommendations & Desynth upgrade protection
+- [AutoRetainer](https://love.puni.sh/ment.json) + [Lifestream](https://raw.githubusercontent.com/NightmareXIV/MyDalamudPlugins/main/pluginmaster.json): MultiMode (including Submarines) and `Lifestream_Auto` estate shortcut
+- [GlamourLog](https://puni.sh/api/repository/croizat): Armoire / Glamour Dresser entrust and `StopWhenDutyGathered` dungeon tracking
+- [Knightshopper](https://puni.sh/api/repository/knightmore): Currency-based automated shopping lists
  
 # Getting help
 

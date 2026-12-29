@@ -99,22 +99,105 @@ namespace AutoDuty.Helpers
             foreach (InventoryType type in types)
             {
                 ushort slot = GetFirstAvailableSlot(type);
-                if(slot > 0)
+                if (slot != ushort.MaxValue)
                     return (type, slot);
             }
 
-            return (InventoryType.Invalid, 0);
+            return (InventoryType.Invalid, ushort.MaxValue);
         }
 
         internal static ushort GetFirstAvailableSlot(InventoryType container)
         {
             InventoryContainer* cont = InventoryManager.Instance()->GetInventoryContainer(container);
+            if (cont == null || !cont->IsLoaded)
+                return ushort.MaxValue;
             for (int i = 0; i < cont->Size; i++)
             {
                 if (cont->Items[i].ItemId == 0)
                     return (ushort)i;
             }
-            return 0;
+            return ushort.MaxValue;
+        }
+
+        internal static bool TryFindArmoryEvictionSlot(InventoryType armoryContainer, out ushort armorySlot, out uint itemId, uint excludeItemId = 0)
+        {
+            armorySlot = ushort.MaxValue;
+            itemId = 0;
+            InventoryManager* manager = InventoryManager.Instance();
+            if (manager == null)
+                return false;
+
+            InventoryContainer* container = manager->GetInventoryContainer(armoryContainer);
+            if (container == null || !container->IsLoaded)
+                return false;
+
+            HashSet<uint> gearsetItems = [];
+            RaptureGearsetModule* gearsetModule = RaptureGearsetModule.Instance();
+            if (gearsetModule != null)
+            {
+                foreach (RaptureGearsetModule.GearsetEntry entry in gearsetModule->Entries)
+                {
+                    if (!gearsetModule->IsValidGearset(entry.Id))
+                        continue;
+
+                    foreach (RaptureGearsetModule.GearsetItem item in entry.Items)
+                    {
+                        if (item.ItemId != 0)
+                            gearsetItems.Add(item.ItemId);
+                    }
+                }
+            }
+
+            ushort fallbackNonExcludedSlot = ushort.MaxValue;
+            uint fallbackNonExcludedItem = 0;
+            ushort fallbackAnySlot = ushort.MaxValue;
+            uint fallbackAnyItem = 0;
+
+            for (int i = 0; i < container->Size; i++)
+            {
+                InventoryItem* slot = container->GetInventorySlot(i);
+                if (slot == null || slot->IsEmpty())
+                    continue;
+
+                uint slotItemId = slot->GetItemId();
+                if (slotItemId == 0)
+                    continue;
+
+                if (!gearsetItems.Contains(slotItemId) && slotItemId != excludeItemId)
+                {
+                    armorySlot = (ushort)i;
+                    itemId = slotItemId;
+                    return true;
+                }
+
+                if (fallbackNonExcludedSlot == ushort.MaxValue && slotItemId != excludeItemId)
+                {
+                    fallbackNonExcludedSlot = (ushort)i;
+                    fallbackNonExcludedItem = slotItemId;
+                }
+
+                if (fallbackAnySlot == ushort.MaxValue)
+                {
+                    fallbackAnySlot = (ushort)i;
+                    fallbackAnyItem = slotItemId;
+                }
+            }
+
+            if (fallbackNonExcludedSlot != ushort.MaxValue)
+            {
+                armorySlot = fallbackNonExcludedSlot;
+                itemId = fallbackNonExcludedItem;
+                return true;
+            }
+
+            if (fallbackAnySlot != ushort.MaxValue)
+            {
+                armorySlot = fallbackAnySlot;
+                itemId = fallbackAnyItem;
+                return true;
+            }
+
+            return false;
         }
 
         internal static ushort CurrentItemLevel => UIState.Instance()->CurrentItemLevel;

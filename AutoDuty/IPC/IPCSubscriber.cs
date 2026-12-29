@@ -35,42 +35,23 @@ internal static class AutoRetainer_IPCSubscriber
 {
     internal static bool IsEnabled => IPCSubscriber_Common.IsReady("AutoRetainer");
 
-    internal static bool IsBusy() => 
+    internal static bool IsBusy() =>
         AutoRetainer.IsBusy();
-    internal static bool AreAnyRetainersAvailableForCurrentChara() => 
-        AutoRetainer.AreAnyRetainersAvailableForCurrentChara();
 
     internal static void AbortAllTasks() =>
         AutoRetainer.AbortAllTasks();
 
-    internal static void EnableMultiMode() =>
-        AutoRetainer.EnableMultiMode();
-
-    internal static void EnqueueGCInitiation() =>
-        AutoRetainer.EnqueueInitiation();
-
-    internal static void EnableSingleMultiMode(MultiModeType? type) => 
+    internal static void EnableSingleMultiMode(MultiModeType? type) =>
         AutoRetainer.EnableSingleMultiMode(type);
 
     internal static bool GetMultiModeState() =>
         AutoRetainer.GetMultiModeStatus();
-
-    public static bool RetainersAvailable(long remainingTime)
-    {
-        if (IsEnabled)
-        {
-            long? remaining = AutoRetainer.GetClosestRetainerVentureSecondsRemaining(Player.CID);
-            Svc.Log.Debug($"AutoRetainer IPC - Closest Retainer Venture Remaining Time: {remaining}");
-            return remaining < remainingTime;
-        }
-
-        return false;
-    }
 }
 
 internal static class BossMod_IPCSubscriber
 {
     internal static bool IsEnabled => IPCSubscriber_Common.IsReady("BossMod") || IPCSubscriber_Common.IsReady("BossModReborn");
+    internal static bool IsRebornEnabled => BossModReborn.Available;
 
     public static bool HasModuleByDataId(uint id) => BossMod.HasModuleByDataId(id);
     public static void DisableModule(string moduleName, bool disable)
@@ -244,34 +225,475 @@ internal static class Stylist_IPCSubscriber
 }
 
 
-internal static class VNavmesh_IPCSubscriber
+#nullable enable
+internal static class Navex_IPCSubscriber
 {
-    internal static bool IsEnabled => IPCSubscriber_Common.IsReady("vnavmesh");
+    internal const string INTERNAL_NAME = "Navex";
 
-    internal static void  Path_Stop()                                 => Vnavmesh.Stop();
-    internal static bool  Nav_IsReady                                 => Vnavmesh.IsReady();
-    internal static bool  SimpleMove_PathfindInProgress               => Vnavmesh.PathfindInProgress();
-    internal static bool  Path_IsRunning                              => Vnavmesh.IsRunning();
-    internal static void  Path_MoveTo(List<Vector3> points, bool fly) => Vnavmesh.MoveTo(points, fly);
-    internal static bool  GetNav_Rebuild()  => Vnavmesh.Rebuild();
-    internal static float Nav_BuildProgress => Vnavmesh.BuildProgress();
-    internal static bool SimpleMove_PathfindAndMoveTo(Vector3 position, bool canFly) =>
-        Vnavmesh.PathfindAndMoveTo(position, canFly);
-    internal static int      Path_NumWaypoints                                   => Vnavmesh.NumWaypoints();
-    internal static float    Path_GetTolerance                                   => Vnavmesh.GetTolerance();
-    internal static void     Path_SetTolerance(float tolerance)                  => Vnavmesh.SetTolerance(tolerance);
-    internal static bool     Path_GetAlignCamera                                 => Vnavmesh.GetAlignCamera();
-    internal static void     Path_SetAlignCamera(bool        align)              => Vnavmesh.SetAlignCamera(align);
-    internal static Vector3? Query_Mesh_PointOnFloor(Vector3 p, bool a, float b) => Vnavmesh.PointOnFloor(p, a, b);
-    internal static System.Threading.Tasks.Task<List<Vector3>> Nav_Pathfind(Vector3 from, Vector3 to) =>
-        Vnavmesh.Pathfind(from, to, false);
+    private const int PLAN_POLL_INTERVAL_MS = 16;
+    private const int PLAN_MODE_HYBRID = 0;
+    private const int PLAN_MODE_GROUND = 1;
+
+    private const int PLAN_STATE_INVALID = 0;
+    private const int PLAN_STATE_PLANNING = 1;
+    private const int PLAN_STATE_READY = 2;
+    private const int PLAN_STATE_MOVING = 3;
+    private const int PLAN_STATE_PAUSED = 4;
+    private const int PLAN_STATE_ARRIVED = 5;
+    private const int PLAN_STATE_CANCELED = 6;
+    private const int PLAN_STATE_USER_CANCELED = 7;
+    private const int PLAN_STATE_PLAN_FAILED = 8;
+    private const int PLAN_STATE_STUCK_ABORTED = 9;
+
+    private static readonly object SyncRoot = new();
+    private static readonly HashSet<ulong> PendingQueryPlans = [];
+
+    private static IDalamudPluginInterface? cachedInterface;
+    private static ICallGateSubscriber<bool>? navIsReadyIpc;
+    private static ICallGateSubscriber<bool>? navIsGroundReadyIpc;
+    private static ICallGateSubscriber<bool>? navIsFlightReadyIpc;
+    private static ICallGateSubscriber<bool>? navIsFlightSupportedIpc;
+    private static ICallGateSubscriber<bool>? navIsBuildingIpc;
+    private static ICallGateSubscriber<float>? navGroundProgressIpc;
+    private static ICallGateSubscriber<float>? navFlightProgressIpc;
+    private static ICallGateSubscriber<bool>? navReloadIpc;
+    private static ICallGateSubscriber<bool>? navRebuildIpc;
+    private static ICallGateSubscriber<Vector3, Vector3, Vector3?>? queryGroundNearestPointIpc;
+    private static ICallGateSubscriber<Vector2, Vector3?>? queryResolveWorldXzIpc;
+    private static ICallGateSubscriber<Vector3, Vector3, int, float, ulong>? planCreateIpc;
+    private static ICallGateSubscriber<ulong, bool>? planCancelIpc;
+    private static ICallGateSubscriber<ulong, (int State, int PathStatus, int CurrentStep, int TotalSteps, int CurrentAction, Vector3? Destination, List<Vector3> Waypoints)>? planGetInfoIpc;
+    private static ICallGateSubscriber<ulong, object>? planReleaseIpc;
+    private static ICallGateSubscriber<Vector3, int, float, ulong>? moveToIpc;
+    private static ICallGateSubscriber<ulong>? moveCurrentPlanIdIpc;
+    private static ICallGateSubscriber<object>? moveStopIpc;
+    private static ICallGateSubscriber<bool, object>? moveSetPausedIpc;
+
+    private static ulong activeMovePlanId;
+    private static bool movementAllowed = true;
+    private static float currentTolerance = 0.25f;
+    private static bool alignCamera;
+
+    private static IDalamudPluginInterface GetInterface()
+    {
+        IDalamudPluginInterface current = AutoDuty.PluginInterface;
+        if (!ReferenceEquals(cachedInterface, current))
+        {
+            cachedInterface = current;
+            navIsReadyIpc = null;
+            navIsGroundReadyIpc = null;
+            navIsFlightReadyIpc = null;
+            navIsFlightSupportedIpc = null;
+            navIsBuildingIpc = null;
+            navGroundProgressIpc = null;
+            navFlightProgressIpc = null;
+            navReloadIpc = null;
+            navRebuildIpc = null;
+            queryGroundNearestPointIpc = null;
+            queryResolveWorldXzIpc = null;
+            planCreateIpc = null;
+            planCancelIpc = null;
+            planGetInfoIpc = null;
+            planReleaseIpc = null;
+            moveToIpc = null;
+            moveCurrentPlanIdIpc = null;
+            moveStopIpc = null;
+            moveSetPausedIpc = null;
+        }
+        return current;
+    }
+
+    private static ICallGateSubscriber<bool> EnsureNavIsReady() => navIsReadyIpc ??= GetInterface().GetIpcSubscriber<bool>("Navex.Nav.IsReady");
+    private static ICallGateSubscriber<bool> EnsureNavIsGroundReady() => navIsGroundReadyIpc ??= GetInterface().GetIpcSubscriber<bool>("Navex.Nav.IsGroundReady");
+    private static ICallGateSubscriber<bool> EnsureNavIsFlightReady() => navIsFlightReadyIpc ??= GetInterface().GetIpcSubscriber<bool>("Navex.Nav.IsFlightReady");
+    private static ICallGateSubscriber<bool> EnsureNavIsFlightSupported() => navIsFlightSupportedIpc ??= GetInterface().GetIpcSubscriber<bool>("Navex.Nav.IsFlightSupported");
+    private static ICallGateSubscriber<bool> EnsureNavIsBuilding() => navIsBuildingIpc ??= GetInterface().GetIpcSubscriber<bool>("Navex.Nav.IsBuilding");
+    private static ICallGateSubscriber<float> EnsureNavGroundProgress() => navGroundProgressIpc ??= GetInterface().GetIpcSubscriber<float>("Navex.Nav.GroundProgress");
+    private static ICallGateSubscriber<float> EnsureNavFlightProgress() => navFlightProgressIpc ??= GetInterface().GetIpcSubscriber<float>("Navex.Nav.FlightProgress");
+    private static ICallGateSubscriber<bool> EnsureNavReload() => navReloadIpc ??= GetInterface().GetIpcSubscriber<bool>("Navex.Nav.Reload");
+    private static ICallGateSubscriber<bool> EnsureNavRebuild() => navRebuildIpc ??= GetInterface().GetIpcSubscriber<bool>("Navex.Nav.Rebuild");
+    private static ICallGateSubscriber<Vector3, Vector3, Vector3?> EnsureQueryGroundNearestPoint() => queryGroundNearestPointIpc ??= GetInterface().GetIpcSubscriber<Vector3, Vector3, Vector3?>("Navex.Query.Ground.NearestPoint");
+    private static ICallGateSubscriber<Vector2, Vector3?> EnsureQueryResolveWorldXz() => queryResolveWorldXzIpc ??= GetInterface().GetIpcSubscriber<Vector2, Vector3?>("Navex.Query.ResolveWorldXZ");
+    private static ICallGateSubscriber<Vector3, Vector3, int, float, ulong> EnsurePlanCreate() => planCreateIpc ??= GetInterface().GetIpcSubscriber<Vector3, Vector3, int, float, ulong>("Navex.Plan.Create");
+    private static ICallGateSubscriber<ulong, bool> EnsurePlanCancel() => planCancelIpc ??= GetInterface().GetIpcSubscriber<ulong, bool>("Navex.Plan.Cancel");
+    private static ICallGateSubscriber<ulong, (int State, int PathStatus, int CurrentStep, int TotalSteps, int CurrentAction, Vector3? Destination, List<Vector3> Waypoints)> EnsurePlanGetInfo() => planGetInfoIpc ??= GetInterface().GetIpcSubscriber<ulong, (int, int, int, int, int, Vector3?, List<Vector3>)>("Navex.Plan.GetInfo");
+    private static ICallGateSubscriber<ulong, object> EnsurePlanRelease() => planReleaseIpc ??= GetInterface().GetIpcSubscriber<ulong, object>("Navex.Plan.Release");
+    private static ICallGateSubscriber<Vector3, int, float, ulong> EnsureMoveTo() => moveToIpc ??= GetInterface().GetIpcSubscriber<Vector3, int, float, ulong>("Navex.Move.To");
+    private static ICallGateSubscriber<ulong> EnsureMoveCurrentPlanId() => moveCurrentPlanIdIpc ??= GetInterface().GetIpcSubscriber<ulong>("Navex.Move.CurrentPlanID");
+    private static ICallGateSubscriber<object> EnsureMoveStop() => moveStopIpc ??= GetInterface().GetIpcSubscriber<object>("Navex.Move.Stop");
+    private static ICallGateSubscriber<bool, object> EnsureMoveSetPaused() => moveSetPausedIpc ??= GetInterface().GetIpcSubscriber<bool, object>("Navex.Move.SetPaused");
+
+    private static T TryCall<T>(Func<ICallGateSubscriber<T>> getter, T fallback = default!)
+    {
+        if (!IPCSubscriber_Common.IsReady(INTERNAL_NAME))
+            return fallback;
+        try
+        {
+            ICallGateSubscriber<T> sub = getter();
+            return sub.HasFunction ? sub.InvokeFunc() : fallback;
+        }
+        catch
+        {
+            return fallback;
+        }
+    }
+
+    private static TResult TryCall<T1, TResult>(Func<ICallGateSubscriber<T1, TResult>> getter, T1 a1, TResult fallback = default!)
+    {
+        if (!IPCSubscriber_Common.IsReady(INTERNAL_NAME))
+            return fallback;
+        try
+        {
+            ICallGateSubscriber<T1, TResult> sub = getter();
+            return sub.HasFunction ? sub.InvokeFunc(a1) : fallback;
+        }
+        catch
+        {
+            return fallback;
+        }
+    }
+
+    private static TResult TryCall<T1, T2, TResult>(Func<ICallGateSubscriber<T1, T2, TResult>> getter, T1 a1, T2 a2, TResult fallback = default!)
+    {
+        if (!IPCSubscriber_Common.IsReady(INTERNAL_NAME))
+            return fallback;
+        try
+        {
+            ICallGateSubscriber<T1, T2, TResult> sub = getter();
+            return sub.HasFunction ? sub.InvokeFunc(a1, a2) : fallback;
+        }
+        catch
+        {
+            return fallback;
+        }
+    }
+
+    private static TResult TryCall<T1, T2, T3, TResult>(Func<ICallGateSubscriber<T1, T2, T3, TResult>> getter, T1 a1, T2 a2, T3 a3, TResult fallback = default!)
+    {
+        if (!IPCSubscriber_Common.IsReady(INTERNAL_NAME))
+            return fallback;
+        try
+        {
+            ICallGateSubscriber<T1, T2, T3, TResult> sub = getter();
+            return sub.HasFunction ? sub.InvokeFunc(a1, a2, a3) : fallback;
+        }
+        catch
+        {
+            return fallback;
+        }
+    }
+
+    private static TResult TryCall<T1, T2, T3, T4, TResult>(Func<ICallGateSubscriber<T1, T2, T3, T4, TResult>> getter, T1 a1, T2 a2, T3 a3, T4 a4, TResult fallback = default!)
+    {
+        if (!IPCSubscriber_Common.IsReady(INTERNAL_NAME))
+            return fallback;
+        try
+        {
+            ICallGateSubscriber<T1, T2, T3, T4, TResult> sub = getter();
+            return sub.HasFunction ? sub.InvokeFunc(a1, a2, a3, a4) : fallback;
+        }
+        catch
+        {
+            return fallback;
+        }
+    }
+
+    private static void TryInvokeAction(Func<ICallGateSubscriber<object>> getter)
+    {
+        if (!IPCSubscriber_Common.IsReady(INTERNAL_NAME))
+            return;
+        try
+        {
+            ICallGateSubscriber<object> sub = getter();
+            if (sub.HasAction)
+                sub.InvokeAction();
+        }
+        catch
+        {
+        }
+    }
+
+    private static void TryInvokeAction<T1>(Func<ICallGateSubscriber<T1, object>> getter, T1 a1)
+    {
+        if (!IPCSubscriber_Common.IsReady(INTERNAL_NAME))
+            return;
+        try
+        {
+            ICallGateSubscriber<T1, object> sub = getter();
+            if (sub.HasAction)
+                sub.InvokeAction(a1);
+        }
+        catch
+        {
+        }
+    }
+
+    internal static bool IsEnabled => IPCSubscriber_Common.IsReady(INTERNAL_NAME) && EnsureNavIsReady().HasFunction;
+
+    internal static bool Nav_IsReady => TryCall(EnsureNavIsReady) || TryCall(EnsureNavIsGroundReady);
+
+    internal static bool Nav_IsBuilding => TryCall(EnsureNavIsBuilding);
+
+    internal static bool GetNav_Reload() => TryCall(EnsureNavReload);
+
+    internal static bool GetNav_Rebuild() => TryCall(EnsureNavRebuild);
+
+    internal static float Nav_BuildProgress
+    {
+        get
+        {
+            float gp = TryCall(EnsureNavGroundProgress, -1f);
+            if (gp is >= 0f and <= 1f)
+                return gp;
+            float fp = TryCall(EnsureNavFlightProgress, -1f);
+            return fp is >= 0f and <= 1f ? fp : -1f;
+        }
+    }
+
+    internal static bool SimpleMove_PathfindInProgress => GetActivePlanState() == PLAN_STATE_PLANNING;
+
+    internal static bool Path_IsRunning
+    {
+        get
+        {
+            if (NavexWaypointFollower.IsRunning)
+                return true;
+            int state = GetActivePlanState();
+            return state is PLAN_STATE_MOVING or PLAN_STATE_PAUSED;
+        }
+    }
+
+    internal static int Path_NumWaypoints
+    {
+        get
+        {
+            if (NavexWaypointFollower.IsRunning)
+                return NavexWaypointFollower.RemainingCount;
+            return GetActivePlanInfo().Waypoints?.Count ?? 0;
+        }
+    }
+
+    internal static float Path_GetTolerance
+    {
+        get
+        {
+            lock (SyncRoot)
+                return currentTolerance;
+        }
+    }
+
+    internal static void Path_SetTolerance(float tolerance)
+    {
+        if (!float.IsFinite(tolerance) || tolerance < 0f)
+            return;
+        lock (SyncRoot)
+            currentTolerance = tolerance;
+        if (tolerance > 0f)
+            NavexWaypointFollower.Tolerance = tolerance;
+    }
+
+    internal static bool Path_GetAlignCamera => alignCamera;
+
+    internal static void Path_SetAlignCamera(bool align) => alignCamera = align;
+
+    internal static void Path_Stop()
+    {
+        NavexWaypointFollower.Stop();
+        ReleaseTrackedMovePlan(stopNavex: true);
+    }
+
+    internal static void Path_MoveTo(List<Vector3> points, bool fly)
+    {
+        if (points == null || points.Count == 0)
+            return;
+        ReleaseTrackedMovePlan(stopNavex: true);
+        float tol = Path_GetTolerance;
+        NavexWaypointFollower.Follow(points, fly, tol > 0f ? tol : 0.25f);
+    }
+
+    internal static bool SimpleMove_PathfindAndMoveTo(Vector3 position, bool canFly)
+    {
+        NavexWaypointFollower.Stop();
+        ReleaseTrackedMovePlan(stopNavex: false);
+
+        int mode = canFly && TryCall(EnsureNavIsFlightSupported) ? PLAN_MODE_HYBRID : PLAN_MODE_GROUND;
+        float tol;
+        lock (SyncRoot)
+            tol = currentTolerance;
+
+        ulong planId = TryCall(EnsureMoveTo, position, mode, MathF.Max(0f, tol), 0UL);
+        if (planId == 0UL)
+            return false;
+
+        bool paused;
+        lock (SyncRoot)
+        {
+            activeMovePlanId = planId;
+            paused = !movementAllowed;
+        }
+
+        if (paused)
+            TryInvokeAction(EnsureMoveSetPaused, true);
+
+        return true;
+    }
+
+    internal static Vector3? Query_Mesh_PointOnFloor(Vector3 p, bool allowUnlandable, float halfExtentXZ)
+    {
+        float maxDistSq = halfExtentXZ * halfExtentXZ;
+        Vector3? ground = TryCall(EnsureQueryGroundNearestPoint, p, new Vector3(halfExtentXZ, 2048f, halfExtentXZ), (Vector3?)null);
+        if (ground.HasValue && PlanarDistanceSquared(ground.Value, p) <= maxDistSq)
+            return ground;
+
+        Vector3? resolved = TryCall(EnsureQueryResolveWorldXz, new Vector2(p.X, p.Z), (Vector3?)null);
+        if (resolved.HasValue && PlanarDistanceSquared(resolved.Value, p) <= maxDistSq)
+            return resolved;
+
+        return null;
+    }
+
+    internal static Task<List<Vector3>> Nav_Pathfind(Vector3 from, Vector3 to)
+    {
+        if (!IsEnabled || !Nav_IsReady)
+            return Task.FromResult<List<Vector3>>([]);
+
+        ulong planId = TryCall(EnsurePlanCreate, from, to, PLAN_MODE_GROUND, 0f, 0UL);
+        if (planId == 0UL)
+            return Task.FromResult<List<Vector3>>([]);
+
+        lock (SyncRoot)
+            PendingQueryPlans.Add(planId);
+
+        return WaitForPlanAsync(planId);
+    }
 
     internal static void SetMovementAllowed(bool move)
     {
-        if (Vnavmesh.GetMovementAllowed() != move)
-            Vnavmesh.SetMovementAllowed(move);
+        lock (SyncRoot)
+            movementAllowed = move;
+
+        NavexWaypointFollower.SetPaused(!move);
+        if (TryCall(EnsureMoveCurrentPlanId, 0UL) != 0UL)
+            TryInvokeAction(EnsureMoveSetPaused, !move);
+    }
+
+    internal static void Shutdown()
+    {
+        ulong[] pending;
+        lock (SyncRoot)
+        {
+            pending = [.. PendingQueryPlans];
+            PendingQueryPlans.Clear();
+        }
+
+        foreach (ulong planId in pending)
+        {
+            TryCall(EnsurePlanCancel, planId, false);
+            TryInvokeAction(EnsurePlanRelease, planId);
+        }
+
+        Path_Stop();
+        NavexWaypointFollower.Shutdown();
+
+        lock (SyncRoot)
+        {
+            movementAllowed = true;
+            currentTolerance = 0.25f;
+        }
+    }
+
+    private static async Task<List<Vector3>> WaitForPlanAsync(ulong planId)
+    {
+        try
+        {
+            long deadline = Environment.TickCount64 + 10_000;
+            while (Environment.TickCount64 < deadline)
+            {
+                var (state, _, _, _, _, _, waypoints) = TryCall(EnsurePlanGetInfo, planId, (PLAN_STATE_INVALID, -1, 0, 0, -1, (Vector3?)null, (List<Vector3>)null!));
+                if (state != PLAN_STATE_PLANNING)
+                    return state is PLAN_STATE_READY or PLAN_STATE_ARRIVED ? (waypoints ?? []) : [];
+
+                await Task.Delay(PLAN_POLL_INTERVAL_MS).ConfigureAwait(false);
+            }
+
+            TryCall(EnsurePlanCancel, planId, false);
+            return [];
+        }
+        finally
+        {
+            lock (SyncRoot)
+                PendingQueryPlans.Remove(planId);
+
+            TryInvokeAction(EnsurePlanRelease, planId);
+        }
+    }
+
+    private static int GetActivePlanState() => GetActivePlanInfo().State;
+
+    private static (int State, int PathStatus, int CurrentStep, int TotalSteps, int CurrentAction, Vector3? Destination, List<Vector3>? Waypoints) GetActivePlanInfo()
+    {
+        ulong currentId = TryCall(EnsureMoveCurrentPlanId, 0UL);
+        ulong trackedId;
+        lock (SyncRoot)
+            trackedId = activeMovePlanId;
+
+        ulong queryId = currentId != 0UL ? currentId : trackedId;
+        if (queryId == 0UL)
+            return (PLAN_STATE_INVALID, -1, 0, 0, -1, null, null);
+
+        var (state, pathStatus, currentStep, totalSteps, currentAction, destination, waypoints) = TryCall(EnsurePlanGetInfo, queryId, (PLAN_STATE_INVALID, -1, 0, 0, -1, (Vector3?)null, (List<Vector3>)null!));
+        if (currentId == 0UL && trackedId != 0UL && IsTerminalState(state))
+            ReleaseFinishedTrackedPlan(trackedId);
+
+        return (state, pathStatus, currentStep, totalSteps, currentAction, destination, waypoints);
+    }
+
+    private static void ReleaseFinishedTrackedPlan(ulong planId)
+    {
+        bool shouldRelease = false;
+        lock (SyncRoot)
+        {
+            if (activeMovePlanId == planId)
+            {
+                activeMovePlanId = 0UL;
+                shouldRelease = true;
+            }
+        }
+
+        if (shouldRelease)
+            TryInvokeAction(EnsurePlanRelease, planId);
+    }
+
+    private static void ReleaseTrackedMovePlan(bool stopNavex)
+    {
+        ulong previousId;
+        lock (SyncRoot)
+        {
+            previousId = activeMovePlanId;
+            activeMovePlanId = 0UL;
+        }
+
+        if (stopNavex)
+            TryInvokeAction(EnsureMoveStop);
+
+        if (previousId != 0UL)
+        {
+            TryCall(EnsurePlanCancel, previousId, false);
+            TryInvokeAction(EnsurePlanRelease, previousId);
+        }
+    }
+
+    private static bool IsTerminalState(int state) =>
+        state is PLAN_STATE_INVALID or PLAN_STATE_ARRIVED or PLAN_STATE_CANCELED or PLAN_STATE_USER_CANCELED or PLAN_STATE_PLAN_FAILED or PLAN_STATE_STUCK_ABORTED;
+
+    private static float PlanarDistanceSquared(Vector3 left, Vector3 right)
+    {
+        float dx = left.X - right.X;
+        float dz = left.Z - right.Z;
+        return dx * dx + dz * dz;
     }
 }
+#nullable disable
 
 internal static class PandorasBox_IPCSubscriber
 {

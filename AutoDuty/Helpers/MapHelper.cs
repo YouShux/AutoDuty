@@ -107,7 +107,7 @@ namespace AutoDuty.Helpers
         internal static unsafe void StopMoveToMapMarker()
         {
             Svc.Framework.Update -= MoveToMapMarkerUpdate;
-            VNavmesh_IPCSubscriber.Path_Stop();
+            Navex_IPCSubscriber.Path_Stop();
             State = ActionState.None;
             Plugin.States &= ~PluginState.Other;
             if (!Plugin.States.HasFlag(PluginState.Looping))
@@ -132,7 +132,7 @@ namespace AutoDuty.Helpers
 
             if (flagMapMarker != null && Svc.ClientState.TerritoryType == flagMapMarker.Value.TerritoryId && flagMapMarkerVector3 is { Y: 0 })
             {
-                flagMapMarkerVector3 = VNavmesh_IPCSubscriber.Query_Mesh_PointOnFloor(new Vector3(flagMapMarker.Value.XFloat, 1024, flagMapMarker.Value.YFloat), false, 5f);
+                flagMapMarkerVector3 = Navex_IPCSubscriber.Query_Mesh_PointOnFloor(new Vector3(flagMapMarker.Value.XFloat, 1024, flagMapMarker.Value.YFloat), false, 5f);
                 if (flagMapMarkerVector3 != null)
                 {
                     GotoHelper.ForceStop();
@@ -144,7 +144,7 @@ namespace AutoDuty.Helpers
             if (GotoHelper.State == ActionState.Running)
                 return;
 
-            if (VNavmesh_IPCSubscriber.Path_IsRunning)
+            if (Navex_IPCSubscriber.Path_IsRunning)
                 return;
 
             if (GenericHelpers.TryGetAddonByName("AreaMap", out AtkUnitBase* addonAreaMap) && GenericHelpers.IsAddonReady(addonAreaMap))

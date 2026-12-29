@@ -48,8 +48,8 @@ namespace AutoDuty.Helpers
 
                         if (CrucibleManager.IsCrucibleTerritory(Plugin.currentTerritoryType))
                         {
-                            if (VNavmesh_IPCSubscriber.Path_IsRunning)
-                                VNavmesh_IPCSubscriber.Path_Stop();
+                            if (Navex_IPCSubscriber.Path_IsRunning)
+                                Navex_IPCSubscriber.Path_Stop();
                             BossMod_IPCSubscriber.SetMovement(true);
                             Plugin.Stage = Stage.Idle;
                             Plugin.Stage = Stage.Reading_Path;
@@ -80,8 +80,8 @@ namespace AutoDuty.Helpers
             Plugin.DutyData?.StopForCombat = true;
             Plugin.skipTreasureCoffer = true;
 
-            if (VNavmesh_IPCSubscriber.Path_IsRunning)
-                VNavmesh_IPCSubscriber.Path_Stop();
+            if (Navex_IPCSubscriber.Path_IsRunning)
+                Navex_IPCSubscriber.Path_Stop();
 
             if (Plugin.taskManager.IsBusy)
                 Plugin.taskManager.Abort();
@@ -171,8 +171,8 @@ namespace AutoDuty.Helpers
         internal static void Stop()
         {
             Svc.Framework.Update -= OnRevive;
-            if (VNavmesh_IPCSubscriber.Path_IsRunning)
-                VNavmesh_IPCSubscriber.Path_Stop();
+            if (Navex_IPCSubscriber.Path_IsRunning)
+                Navex_IPCSubscriber.Path_Stop();
             BossMod_IPCSubscriber.SetMovement(true);
             Plugin.Stage = Stage.Idle;
             Plugin.Stage = Stage.Reading_Path;

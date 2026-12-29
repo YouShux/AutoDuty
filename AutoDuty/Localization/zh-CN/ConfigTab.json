@@ -69,8 +69,8 @@
         "UseDefaultSettingsHelp": "点击此按钮将重置你的 BMAI 配置为 AD 的默认和*推荐*设置",
         "PositionalAvarice": "根据 Avarice 设置身位"
       },
-      "AutoManageVnavCamera": "自动管理 Vnav 对齐相机",
-      "AutoManageVnavCameraHelp": "AutoDuty 将在每次副本开始时启用 VNav 中的对齐相机功能，并在完成后禁用（如果之前未设置）。",
+      "AutoManageVnavCamera": "自动管理 Navex 对齐相机",
+      "AutoManageVnavCameraHelp": "AutoDuty 将在每次副本开始时启用 Navex 中的对齐相机功能，并在完成后禁用（如果之前未设置）。",
       "LootTreasure": "自动开启宝箱",
       "SelectMethod": "选择方法：",
       "LootBossTreasureOnly": "仅开启 Boss 宝箱",
@@ -95,7 +95,7 @@
         "UsingAltRotation": "使用替代输出循环插件",
         "UsingAltRotationHelp": "你决定使用 Wrath Combo、Rotation Solver 或 BossMod AutoRotation 以外的插件，例如AEAssist3。",
         "UsingAltMovement": "使用替代移动插件",
-        "UsingAltMovementHelp": "你决定使用 Vnavmesh 以外的插件。",
+        "UsingAltMovementHelp": "你决定使用 Navex 以外的插件。",
         "UsingAltBoss": "使用替代 Boss 插件",
         "UsingAltBossHelp": "你决定使用 BossMod 以外的插件。"
       },

@@ -84,6 +84,7 @@ public class ConfigurationProfileV2
         public bool HideUnavailableDuties          { get; set; } = false;
         public bool PreferTrustOverSupportLeveling { get; set; } = false;
         public bool SquadronAssignLowestMembers    { get; set; } = true;
+        public JobLevelingConfig JobLeveling       { get; set; } = new();
 
         public CrucibleConfig Crucible { get; set; } = new();
 
@@ -849,7 +850,7 @@ public class ConfigurationProfileV2
 
                 ImGui.SameLine();
 
-                if (ImGui.GetIO().KeyCtrl)
+                if (!actionConfig.Locked && ImGui.GetIO().KeyCtrl)
                     using (ImRaii.PushColor(ImGuiCol.Button, ImGuiHelper.AccentRed with { W = 0.15f.Scale() }))
                     using (ImRaii.PushColor(ImGuiCol.Text, ImGuiHelper.AccentRed))
                     using (ImRaii.PushFont(UiBuilder.IconFont))

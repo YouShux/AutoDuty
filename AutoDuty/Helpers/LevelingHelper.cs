@@ -90,20 +90,19 @@ namespace AutoDuty.Helpers
             }
         }
 
-        internal static Content? SelectHighestLevelingRelevantDuty(LevelingMode mode)
+        private static bool TryGetEffectiveLevelingLevel(LevelingMode mode, out short lvl, out bool trust)
         {
-            Content? curContent = null;
-            short lvl = PlayerHelper.GetCurrentLevelFromSheet();
+            lvl = PlayerHelper.GetCurrentLevelFromSheet();
             Svc.Log.Debug($"Leveling Mode: Searching for highest relevant leveling duty, Player Level: {lvl}");
             CombatRole combatRole = Player.Job.GetCombatRole();
 
-            bool trust = mode.IsTrustLeveling();
+            trust = mode.IsTrustLeveling();
             if (trust)
             {
                 if (TrustHelper.Members.All(tm => !tm.Value.LevelIsSet))
                 {
                     Svc.Log.Debug($"Leveling Mode: All trust members levels are not set, returning");
-                    return null;
+                    return false;
                 }
 
                 TrustMember?[] memberTest = new TrustMember?[3];
@@ -126,7 +125,7 @@ namespace AutoDuty.Helpers
                         int memberIndex = 0;
                         foreach ((TrustMemberName _, TrustMember member) in TrustHelper.Members.OrderByDescending(tm => tm.Value.Level))
                         {
-                            if (member.LevelIsSet && memberTest.CanSelectMember(member, combatRole)) 
+                            if (member.LevelIsSet && memberTest.CanSelectMember(member, combatRole))
                                 memberTest[memberIndex++] = member;
                             Svc.Log.Debug($"Leveling Mode: Checking {member.Name} level which is {member.Level}");
 
@@ -143,7 +142,7 @@ namespace AutoDuty.Helpers
                         if (memberIndex < 3)
                         {
                             Svc.Log.Debug($"Leveling Mode: Not enough trust members available for solo leveling, returning");
-                            return null;
+                            return false;
                         }
 
                         break;
@@ -156,11 +155,27 @@ namespace AutoDuty.Helpers
             if ((lvl < 15 && !trust) || (trust && lvl < 71) || combatRole == CombatRole.NonCombat || lvl >= 100)
             {
                 Svc.Log.Debug($"Leveling Mode: Lowest level is out of range (support<15 and trust<71) at {lvl} or we are not on a combat role {combatRole} or we (support) or we and all trust members are capped, returning");
-                return null;
+                return false;
             }
 
+            return true;
+        }
+
+        internal static Content? SelectHighestLevelingDutyIgnoringItemLevel(LevelingMode mode)
+        {
+            if (!TryGetEffectiveLevelingLevel(mode, out short lvl, out bool trust))
+                return null;
+
+            return LevelingDuties.LastOrDefault(x => x.CanRun(lvl, trust ? DutyMode.Trust : DutyMode.None, trustCheckLevels: true, ilvl: uint.MaxValue));
+        }
+
+        internal static Content? SelectHighestLevelingRelevantDuty(LevelingMode mode)
+        {
+            if (!TryGetEffectiveLevelingLevel(mode, out short lvl, out bool trust))
+                return null;
+
             LevelingDuties.Each(x => Svc.Log.Debug($"Leveling Mode: Duties: {x.Name} CanRun: {x.CanRun(lvl)}{(trust ? $" | CanTrustRun : {x.CanTrustRun()}" : "")}"));
-            curContent = LevelingDuties.LastOrDefault(x => x.CanRun(lvl, trust ? DutyMode.Trust : DutyMode.None));
+            Content? curContent = LevelingDuties.LastOrDefault(x => x.CanRun(lvl, trust ? DutyMode.Trust : DutyMode.None));
 
             Svc.Log.Debug($"Leveling Mode: We found {curContent?.Name ?? "no duty"} to run");
 

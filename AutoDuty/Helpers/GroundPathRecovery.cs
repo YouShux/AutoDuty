@@ -136,7 +136,7 @@ internal sealed class GroundPathRecovery
                 this.meshQueries++;
                 try
                 {
-                    this.meshPath = VNavmesh_IPCSubscriber.Nav_Pathfind(node.Position, this.destination);
+                    this.meshPath = Navex_IPCSubscriber.Nav_Pathfind(node.Position, this.destination);
                 }
                 catch (Exception ex)
                 {

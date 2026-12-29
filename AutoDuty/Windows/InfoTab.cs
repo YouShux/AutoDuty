@@ -43,9 +43,13 @@ namespace AutoDuty.Windows
 
             void PluginInstallLine(ExternalPlugin plugin, string message)
             {
-                bool isReady = plugin == ExternalPlugin.BossMod ?
-                                   BossMod_IPCSubscriber.IsEnabled :
-                                   IPCSubscriber_Common.IsReady(plugin.GetExternalPluginData().name);
+                bool isReady = plugin switch
+                {
+                    ExternalPlugin.BossMod => BossMod_IPCSubscriber.IsEnabled,
+                    ExternalPlugin.vnav => Navex_IPCSubscriber.IsEnabled,
+                    ExternalPlugin.OmniToolbox => OmniToolbox_IPCSubscriber.IsEnabled,
+                    _ => IPCSubscriber_Common.IsReady(plugin.GetExternalPluginData().name)
+                };
 
                 if(!isReady)
                     if (ImGui.Button($"{Loc.Get("InfoTab.Install")}##InstallExternalPlugin_{plugin}_{id++}"))
@@ -70,6 +74,7 @@ namespace AutoDuty.Windows
 
             PluginInstallLine(ExternalPlugin.BossMod, Loc.Get("InfoTab.PluginDesc.BossModFights"));
             PluginInstallLine(ExternalPlugin.vnav, Loc.Get("InfoTab.PluginDesc.VNavMovement"));
+            PluginInstallLine(ExternalPlugin.OmniToolbox, Loc.Get("InfoTab.PluginDesc.OmniToolbox"));
 
             ImGui.Columns(1);
             ImGui.NewLine();
@@ -97,14 +102,12 @@ namespace AutoDuty.Windows
             ImGui.SetColumnWidth(0, 60);
             ImGui.SetColumnWidth(1, 100);
 
-            PluginInstallLine(ExternalPlugin.AntiAFK,      Loc.Get("InfoTab.PluginDesc.AntiAFK"));
             PluginInstallLine(ExternalPlugin.AutoRetainer, Loc.Get("InfoTab.PluginDesc.AutoRetainer"));
             PluginInstallLine(ExternalPlugin.Avarice,      Loc.Get("InfoTab.PluginDesc.Avarice"));
             PluginInstallLine(ExternalPlugin.Lifestream,   Loc.Get("InfoTab.PluginDesc.Lifestream"));
-            PluginInstallLine(ExternalPlugin.Pandora,      Loc.Get("InfoTab.PluginDesc.Pandora"));
             PluginInstallLine(ExternalPlugin.Gearsetter,   Loc.Get("InfoTab.PluginDesc.Gearsetter"));
             PluginInstallLine(ExternalPlugin.Stylist,      Loc.Get("InfoTab.PluginDesc.Stylist"));
-            PluginInstallLine(ExternalPlugin.GlamourLog,      Loc.Get("InfoTab.PluginDesc.GlamourLog"));
+            PluginInstallLine(ExternalPlugin.GlamourLog,   Loc.Get("InfoTab.PluginDesc.GlamourLog"));
 
 
             ImGui.Columns(1);

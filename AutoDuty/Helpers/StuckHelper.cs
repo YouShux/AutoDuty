@@ -29,7 +29,7 @@ namespace AutoDuty.Helpers
             if (!Player.Available) 
                 return false;
 
-            if (!VNavmesh_IPCSubscriber.Path_IsRunning || VNavmesh_IPCSubscriber.SimpleMove_PathfindInProgress ||
+            if (!Navex_IPCSubscriber.Path_IsRunning || Navex_IPCSubscriber.SimpleMove_PathfindInProgress ||
                 Vector3.DistanceSquared(LastPosition, Player.Position) > 1f)
                 ResetMovement();
 

@@ -32,7 +32,7 @@ jobs:
         run: dotnet restore
 
       - name: Build Project
-        run: dotnet build --configuration Release AutoDuty/AutoDuty.csproj -p:AssemblyVersion=${{ github.ref_name }}
+        run: dotnet build --configuration Release AutoDuty/AutoDuty.csproj -p:Version=${{ github.ref_name }}
 
       - name: Print Release Body
         run: |

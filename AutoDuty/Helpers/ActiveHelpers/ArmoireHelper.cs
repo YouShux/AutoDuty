@@ -83,13 +83,13 @@ public class ArmoireHelper : ActiveHelperBase<ArmoireHelper, ArmoireLoopActionCo
         if (!ObjectHelper.BelowDistanceToPlayer(Svc.Targets.Target.Position, 3f, 2f))
         {
             this.DebugLog("Armoire is too far away.");
-            if (!VNavmesh_IPCSubscriber.Path_IsRunning)
-                VNavmesh_IPCSubscriber.SimpleMove_PathfindAndMoveTo(Svc.Targets.Target.Position, false);
+            if (!Navex_IPCSubscriber.Path_IsRunning)
+                Navex_IPCSubscriber.SimpleMove_PathfindAndMoveTo(Svc.Targets.Target.Position, false);
             return;
         }
         
-        if (VNavmesh_IPCSubscriber.Path_IsRunning)
-            VNavmesh_IPCSubscriber.Path_Stop();
+        if (Navex_IPCSubscriber.Path_IsRunning)
+            Navex_IPCSubscriber.Path_Stop();
 
         if (GenericHelpers.TryGetAddonByName("SelectYesno", out AtkUnitBase* addonSelectYesno) && GenericHelpers.IsAddonReady(addonSelectYesno))
         {

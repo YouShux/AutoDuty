@@ -127,7 +127,8 @@ public sealed partial class AutoDuty : IDalamudPlugin
     internal DateTime runStartTime = DateTime.UnixEpoch;
     public   string?  currentlyActivePluginConfig;
 
-    public   int   Version { get; set; }
+    public   int    Version        { get; set; }
+    public   string DisplayVersion { get; private set; } = string.Empty;
     internal Stage previousStage = Stage.Stopped;
 
     internal Stage Stage
@@ -143,8 +144,8 @@ public sealed partial class AutoDuty : IDalamudPlugin
                 case Stage.Paused:
                     Svc.Log.Warning($"Navigation pause requested: stage={field}, index={this.indexer}, task={this.taskManager.CurrentTask?.Name ?? "none"}\n{new StackTrace(1, false)}");
                     this.previousStage = this.Stage;
-                    if (VNavmesh_IPCSubscriber.Path_NumWaypoints > 0)
-                        VNavmesh_IPCSubscriber.Path_Stop();
+                    if (Navex_IPCSubscriber.Path_NumWaypoints > 0 || Navex_IPCSubscriber.Path_IsRunning)
+                        Navex_IPCSubscriber.Path_Stop();
                     FollowHelper.SetFollow(null);
                     this.taskManager.StepMode =  true;
                     this.States               |= PluginState.Paused;
@@ -165,8 +166,8 @@ public sealed partial class AutoDuty : IDalamudPlugin
                         MultiboxUtility.MultiboxBlockingNextStep = true;
                     break;
                 case Stage.Idle:
-                    if (VNavmesh_IPCSubscriber.Path_NumWaypoints > 0)
-                        VNavmesh_IPCSubscriber.Path_Stop();
+                    if (Navex_IPCSubscriber.Path_NumWaypoints > 0 || Navex_IPCSubscriber.Path_IsRunning)
+                        Navex_IPCSubscriber.Path_Stop();
                     break;
                 case Stage.Looping:
                     if(this.runStartTime.Equals(DateTime.UnixEpoch))
@@ -330,9 +331,14 @@ public sealed partial class AutoDuty : IDalamudPlugin
             this.assemblyFileInfo      = PluginInterface.AssemblyLocation;
             this.assemblyDirectoryInfo = this.assemblyFileInfo.Directory;
 
-            this.Version =
-                ((PluginInterface.IsDev     ? new Version(0,0,0, 396) :
-                  PluginInterface.IsTesting ? PluginInterface.Manifest.TestingAssemblyVersion ?? PluginInterface.Manifest.AssemblyVersion : PluginInterface.Manifest.AssemblyVersion)!).Revision;
+            Version resolvedVersion =
+                (PluginInterface.IsDev ? typeof(AutoDuty).Assembly.GetName().Version :
+                 PluginInterface.IsTesting ? PluginInterface.Manifest.TestingAssemblyVersion ?? PluginInterface.Manifest.AssemblyVersion :
+                 PluginInterface.Manifest.AssemblyVersion)
+                ?? typeof(AutoDuty).Assembly.GetName().Version
+                ?? new Version(0, 0, 0, 0);
+            this.DisplayVersion = resolvedVersion.ToString();
+            this.Version = resolvedVersion.Revision >= 0 ? resolvedVersion.Revision : 0;
 
             if (!this.configDirectory.Exists)
                 this.configDirectory.Create();
@@ -349,7 +355,6 @@ public sealed partial class AutoDuty : IDalamudPlugin
 
             TrustHelper.PopulateTrustMembers();
             ContentHelper.PopulateDuties();
-            RepairNPCHelper.PopulateRepairNPCs();
             FileHelper.Init();
 
             ConfigurationMain.Initialization();
@@ -534,6 +539,19 @@ public sealed partial class AutoDuty : IDalamudPlugin
 
     internal void ExitDuty() => this.actions.ExitDuty(new PathAction());
 
+    internal void PauseForPathEdit()
+    {
+        if (!this.States.HasFlag(PluginState.Navigating))
+            return;
+
+        if (this.Stage != Stage.Paused)
+            this.Stage = Stage.Paused;
+        this.taskManager.Abort();
+        this.previousStage = Stage.Reading_Path;
+        this.pathAction = new PathAction();
+        this.indexer = Math.Clamp(this.indexer, 0, Math.Max(0, this.Actions.Count - 1));
+    }
+
     internal void LoadPath()
     {
         try
@@ -622,6 +640,8 @@ public sealed partial class AutoDuty : IDalamudPlugin
 
     private void ClientState_TerritoryChanged(uint t)
     {
+        this.dutyState = DutyState.None;
+
         if (MultiboxUtility.Config.MultiBox)
         {
             bool isDuty = ContentHelper.DictionaryContent.ContainsKey(t);
@@ -671,7 +691,7 @@ public sealed partial class AutoDuty : IDalamudPlugin
 
         if (t != this.CurrentTerritoryContent.TerritoryType)
         {
-            if (this.currentLoop < Configuration.Meta.LoopTimes || Configuration.Meta.AutoDutyModeEnum == AutoDutyMode.Playlist)
+            if (this.currentLoop < Configuration.Meta.LoopTimes || Configuration.Meta.AutoDutyModeEnum == AutoDutyMode.Playlist || JobLevelingManager.IsActive)
             {
                 this.taskManager.Abort();
                 this.taskManager.Enqueue(() => Svc.Log.Debug($"Loop {this.currentLoop} of {Configuration.Meta.LoopTimes}"), "Loop-Debug");
@@ -708,7 +728,7 @@ public sealed partial class AutoDuty : IDalamudPlugin
 
     private unsafe void Condition_ConditionChange(ConditionFlag flag, bool value)
     {
-        if (this.Stage == Stage.Stopped)
+        if (this.Stage is Stage.Stopped or Stage.Paused)
             return;
 
         if (flag == ConditionFlag.Unconscious)
@@ -739,7 +759,7 @@ public sealed partial class AutoDuty : IDalamudPlugin
             if (flag is ConditionFlag.BetweenAreas or ConditionFlag.BetweenAreas51)
                 this.indexer++;
             Svc.Log.Info($"Condition_ConditionChange: flag={flag}, index={this.indexer}");
-            VNavmesh_IPCSubscriber.Path_Stop();
+            Navex_IPCSubscriber.Path_Stop();
             this.Stage = Stage.Condition;
         }
         if (Conditions.Instance()->WatchingCutscene || flag is ConditionFlag.WatchingCutscene or ConditionFlag.WatchingCutscene78 or ConditionFlag.OccupiedInCutSceneEvent)
@@ -763,6 +783,9 @@ public sealed partial class AutoDuty : IDalamudPlugin
 
     private void GetJobAndLevelingCheck()
     {
+        if (JobLevelingManager.IsSwitching)
+            return;
+
         Job curJob = Player.Job;
         if (curJob != this.jobLastKnown)
             if (this.LevelingEnabled)
@@ -787,7 +810,10 @@ public sealed partial class AutoDuty : IDalamudPlugin
 
     private void CheckRetainerWindow()
     {
-        if (AutoRetainerHelper.State == ActionState.Running || AutoRetainer_IPCSubscriber.IsBusy() || this.Stage == Stage.Paused)
+        if (AutoRetainerHelper.State == ActionState.Running ||
+            AutoRetainerMultiModeHelper.State == ActionState.Running ||
+            (AutoRetainer_IPCSubscriber.IsEnabled && AutoRetainer_IPCSubscriber.IsBusy()) ||
+            this.Stage == Stage.Paused)
             return;
 
         if (Svc.Condition[ConditionFlag.OccupiedSummoningBell])
@@ -827,7 +853,7 @@ public sealed partial class AutoDuty : IDalamudPlugin
         if (!InDungeon && this.CurrentTerritoryContent != null)
             this.GetJobAndLevelingCheck();
 
-        if (!PlayerHelper.IsValid || !BossMod_IPCSubscriber.IsEnabled || !VNavmesh_IPCSubscriber.IsEnabled)
+        if (!PlayerHelper.IsValid || !BossMod_IPCSubscriber.IsEnabled || !Navex_IPCSubscriber.IsEnabled)
             return;
 
         if (!RSR_IPCSubscriber.IsEnabled && !BossMod_IPCSubscriber.IsEnabled && !Configuration.DutyConfig.UsingAlternativeRotationPlugin)
@@ -846,7 +872,15 @@ public sealed partial class AutoDuty : IDalamudPlugin
                                                                                                                       })) != null)
         {
             BossMod_IPCSubscriber.SetRange(30f);
-            ObjectHelper.InteractWithObject(this.treasureCofferGameObject, false);
+            if (OmniToolbox_IPCSubscriber.HasOpenTreasure)
+            {
+                if (EzThrottler.Throttle($"OmniOpenTreasure_{this.treasureCofferGameObject.EntityId}", 1000))
+                    _ = OmniToolbox_IPCSubscriber.OpenTreasureAsync(this.treasureCofferGameObject.EntityId);
+            }
+            else
+            {
+                ObjectHelper.InteractWithObject(this.treasureCofferGameObject, false);
+            }
         }
 
         if (this.indexer >= this.Actions.Count && this.Actions.Count > 0 && this.States.HasFlag(PluginState.Navigating))
@@ -858,7 +892,7 @@ public sealed partial class AutoDuty : IDalamudPlugin
 
     public void Framework_Update(IFramework framework)
     {
-        if (this.Stage == Stage.Stopped)
+        if (this.Stage is Stage.Stopped or Stage.Paused)
             return;
 
         this.PreStageChecks();
@@ -872,8 +906,8 @@ public sealed partial class AutoDuty : IDalamudPlugin
 
         if (this.Stage is Stage.Moving or Stage.Action && this.pathAction.ConditionsWhile.Count != 0 && EzThrottler.Throttle("ConditionsWhile" + this.indexer, 100) && !this.pathAction.ConditionsWhile.All(c => c.IsFulfilled()))
         {
-            if (VNavmesh_IPCSubscriber.Path_IsRunning)
-                VNavmesh_IPCSubscriber.Path_Stop();
+            if (Navex_IPCSubscriber.Path_IsRunning)
+                Navex_IPCSubscriber.Path_Stop();
 
             this.taskManager.Abort();
 
@@ -938,6 +972,8 @@ public sealed partial class AutoDuty : IDalamudPlugin
 
     private void StopAndResetAll()
     {
+        SchedulerHelper.DescheduleAction("RunContinueAfterPreLoop");
+        JobLevelingManager.Reset();
         ConfigOverrideHelper.Pop();
 
         if (this.currentlyActivePluginConfig != null)
@@ -980,12 +1016,12 @@ public sealed partial class AutoDuty : IDalamudPlugin
             this.indexer = -1;
         if (Configuration.Overlay is { Show: true, HideWhenStopped: true })
             this.Overlay.IsOpen = false;
-        if (VNavmesh_IPCSubscriber.IsEnabled && VNavmesh_IPCSubscriber.Path_GetTolerance > 0.25F)
-            VNavmesh_IPCSubscriber.Path_SetTolerance(0.25f);
+        if (Navex_IPCSubscriber.IsEnabled && Navex_IPCSubscriber.Path_GetTolerance > 0.25F)
+            Navex_IPCSubscriber.Path_SetTolerance(0.25f);
         FollowHelper.SetFollow(null);
 
-        if (VNavmesh_IPCSubscriber.IsEnabled && VNavmesh_IPCSubscriber.Path_IsRunning)
-            VNavmesh_IPCSubscriber.Path_Stop();
+        if (Navex_IPCSubscriber.IsEnabled && Navex_IPCSubscriber.Path_IsRunning)
+            Navex_IPCSubscriber.Path_Stop();
 
         if (MapHelper.State == ActionState.Running)
             MapHelper.StopMoveToMapMarker();
@@ -1004,6 +1040,7 @@ public sealed partial class AutoDuty : IDalamudPlugin
     {
         GitHubHelper.Dispose();
         this.StopAndResetAll();
+        Navex_IPCSubscriber.Shutdown();
         MultiboxUtility.Config?.MultiBox =  false;
         Svc.Framework.Update             -= this.Framework_Update;
         Svc.Framework.Update             -= SchedulerHelper.ScheduleInvoker;

@@ -55,7 +55,7 @@ namespace AutoDuty.Helpers
         internal static IGameObject? GetObjectByNameAndRadius(string objectName) => 
             Svc.Objects.OrderBy(GetDistanceToPlayer).FirstOrDefault(g => g.Name.TextValue.Equals(objectName, StringComparison.CurrentCultureIgnoreCase) && Vector3.Distance(Player.Position, g.Position) <= 10);
 
-        internal static IBattleChara? GetBossObject(int radius = 100, Vector3? position = null) => (position.HasValue ? GetObjectsByRadius(position.Value, radius) : GetObjectsByRadius(radius))?.OfType<IBattleChara>().FirstOrDefault(x => x.ObjectKind == ObjectKind.BattleNpc && !x.IsDead && x.CurrentHp > 0 && IsBoss(x));
+        internal static IBattleChara? GetBossObject(int radius = 100, Vector3? position = null) => (position.HasValue ? GetObjectsByRadius(position.Value, radius) : GetObjectsByRadius(radius))?.OfType<IBattleNpc>().FirstOrDefault(x => x.CurrentHp > 0 && IsBoss(x));
 
         internal static unsafe float GetDistanceToPosSquared(Vector3 pos, Vector3 target) => Vector3.DistanceSquared(pos, target);
         internal static unsafe float GetDistanceToPlayer(IGameObject gameObject) => GetDistanceToPlayer(gameObject.Position);
@@ -122,7 +122,7 @@ namespace AutoDuty.Helpers
         //From RotationSolver
         internal static bool IsBossFromIcon(IGameObject gameObject) => GetObjectNPC(gameObject)?.Rank is 1 or 2 or 6;
 
-        internal static bool IsBoss(IGameObject gameObject) => IsBossFromIcon(gameObject) || BossMod_IPCSubscriber.HasModuleByDataId(gameObject.BaseId);
+        internal static bool IsBoss(IGameObject gameObject) => gameObject is IBattleNpc && gameObject.BaseId != 0 && !gameObject.IsDead && gameObject.IsHostile() && (IsBossFromIcon(gameObject) || BossMod_IPCSubscriber.HasModuleByDataId(gameObject.BaseId));
 
         internal static unsafe void InteractWithObject(IGameObject? gameObject, bool face = true)
         {

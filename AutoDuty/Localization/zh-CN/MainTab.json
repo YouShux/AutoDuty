@@ -10,8 +10,8 @@
     "Start": "开始挂机",
     "Times": "次",
     "NoPathFound": "未找到脚本文件：\n{0}\n({1}.json)\n路径目录：\n{2}\n请从以下地址下载官方脚本库：\n{3}\n或在 Build 标签页中自行录制",
-    "RequiresVNavmesh": "AutoDuty 需要安装并加载 VNavmesh 插件才能寻路。\n请添加第三方仓库：\nhttps://puni.sh/api/repository/veyn",
-    "RequiresBossMod": "AutoDuty 需要安装并加载 BossMod 插件才能处理机制。\n请添加第三方仓库：\nhttps://puni.sh/api/repository/veyn",
+    "RequiresVNavmesh": "AutoDuty 需要安装并加载 Navex 插件才能寻路。\n请添加第三方仓库：\nhttps://plugins.atmoomen.top/pluginmaster.json",
+    "RequiresBossMod": "AutoDuty 需要安装并加载 BossModReborn 插件才能处理机制。\n请添加第三方仓库：\nhttps://raw.githubusercontent.com/FFXIV-CombatReborn/CombatRebornRepo/main/pluginmaster.json",
     "RequiresRotation": "AutoDuty 需要安装并加载输出循环插件\n（支持 Wrath Combo、RSR 或 BossMod 自带循环）",
     "SelectMode": "选择运行模式：",
     "Run": "开始运行",
@@ -38,8 +38,8 @@
     "SelectSupportTrust": "请先在上方选择 [支援]、[信赖] 或 [小队] 模式\n以加载副本列表",
     "CurrentGearset": "当前套装",
     "Busy": "工作中...",
-    "RequiresVNavmeshAlt": "AutoDuty 依赖 vnavmesh 插件进行移动和导航。\n请添加仓库：https://puni.sh/api/repository/veyn",
-    "RequiresBossModAlt": "AutoDuty 依赖 BossMod 插���处理战斗机制。\n请添加仓库：https://puni.sh/api/repository/veyn",
+    "RequiresVNavmeshAlt": "AutoDuty 依赖 Navex 插件进行移动和导航。\n请添加仓库：https://plugins.atmoomen.top/pluginmaster.json",
+    "RequiresBossModAlt": "AutoDuty 依赖 BossModReborn 插件处理战斗机制。\n请添加仓库：https://raw.githubusercontent.com/FFXIV-CombatReborn/CombatRebornRepo/main/pluginmaster.json",
     "Modes": {
       "Looping": "单副本挂机 (Looping)",
       "Playlist": "任务列表模式 (Playlist)",
@@ -198,6 +198,23 @@
     "Playlist": {
       "DeleteHelp": "删除已保存的播放列表\n按住 Ctrl 可操作",
       "SaveHelp": "以输入的名称保存当前播放列表\n按住 Ctrl 可操作"
+    },
+    "JobLeveling": {
+      "Title": "多职业自动练级",
+      "Enable": "启用多职业练级队列",
+      "Help": "按顺序自动切换已配置的战斗套装，并将每个职业练至目标等级。",
+      "Empty": "未配置任何练级目标。",
+      "AllComplete": "所有已配置的职业均已达到目标等级。",
+      "InvalidTarget": "练级目标 #{0} 无效或对应套装不存在。",
+      "SwitchFailed": "切换到套装 #{0} 失败。",
+      "NoDuty": "套装 #{0} 未找到可用的练级副本。",
+      "InvalidGearset": "无效套装 #{0}",
+      "Remove": "移除",
+      "TargetLevel": "目标等级",
+      "StopAfter": "练完此职业后停止",
+      "Add": "添加套装...",
+      "Progress": "多职业练级 {0}/{1}：{2} Lv.{3} -> {4}",
+      "RunsUntilTargets": "持续运行直至所有目标职业达到设定等级"
     }
   }
 }

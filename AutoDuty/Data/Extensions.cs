@@ -159,8 +159,8 @@ namespace AutoDuty.Data
             public (string url, string name) GetExternalPluginData() =>
                 plugin switch
                 {
-                    ExternalPlugin.vnav => (@"https://puni.sh/api/repository/veyn", "vnavmesh"),
-                    ExternalPlugin.BossMod => (@"https://puni.sh/api/repository/veyn", "BossMod"),
+                    ExternalPlugin.vnav => (@"https://plugins.atmoomen.top/pluginmaster.json", "Navex"),
+                    ExternalPlugin.BossMod => (@"https://raw.githubusercontent.com/FFXIV-CombatReborn/CombatRebornRepo/main/pluginmaster.json", "BossModReborn"),
                     ExternalPlugin.Avarice => (@"https://love.puni.sh/ment.json", "Avarice"),
                     ExternalPlugin.RotationSolverReborn => (@"https://raw.githubusercontent.com/FFXIV-CombatReborn/CombatRebornRepo/main/pluginmaster.json", "RotationSolver"),
                     ExternalPlugin.WrathCombo => (@"https://love.puni.sh/ment.json", "WrathCombo"),
@@ -172,14 +172,15 @@ namespace AutoDuty.Data
                     ExternalPlugin.Pandora => (@"https://love.puni.sh/ment.json", "PandorasBox"),
                     ExternalPlugin.GlamourLog => (@"https://puni.sh/api/repository/croizat", "GlamourLog"),
                     ExternalPlugin.Knightshopper => (@"https://puni.sh/api/repository/knightmore", "Knightshopper"),
+                    ExternalPlugin.OmniToolbox => (@"https://raw.githubusercontent.com/YouShux/DalamudPlugins/main/Pluginmaster.json", "OmniToolbox"),
                     _ => throw new ArgumentOutOfRangeException(nameof(plugin), plugin, null)
                 };
 
             public string GetExternalPluginName() =>
                 plugin switch
                 {
-                    ExternalPlugin.vnav => "vnavmesh",
-                    ExternalPlugin.BossMod => "Boss Mod",
+                    ExternalPlugin.vnav => "Navex",
+                    ExternalPlugin.BossMod => "BossMod Reborn",
                     ExternalPlugin.Avarice => "Avarice",
                     ExternalPlugin.RotationSolverReborn => "Rotation Solver Reborn",
                     ExternalPlugin.WrathCombo => "Wrath Combo",
@@ -191,6 +192,7 @@ namespace AutoDuty.Data
                     ExternalPlugin.Pandora => "Pandora's Box",
                     ExternalPlugin.GlamourLog => "Glamour Log",
                     ExternalPlugin.Knightshopper => "Knightshopper",
+                    ExternalPlugin.OmniToolbox => "Omni Toolbox",
                     _ => throw new ArgumentOutOfRangeException(nameof(plugin), plugin, null)
                 };
         }

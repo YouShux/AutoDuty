@@ -45,6 +45,10 @@
     "YDiff": "Y-Diff: ",
     "ZDiff": "Z-Diff: ",
     "Diff": "Diff: ",
-    "NoPartyCoherency": "Disable Party Coherency"
+    "NoPartyCoherency": "Disable Party Coherency",
+    "LiveEditHelp": "You can pause and edit the active path directly while inside a duty.",
+    "PauseAndEdit": "Pause & Edit",
+    "ResumeStep": "Resume Step",
+    "SaveAndResume": "Save & Resume"
   }
 }

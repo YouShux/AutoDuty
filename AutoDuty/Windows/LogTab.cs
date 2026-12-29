@@ -12,6 +12,7 @@ using static AutoDuty.Updater.GitHubHelper;
 
 namespace AutoDuty.Windows
 {
+    using System.Collections.Concurrent;
     using System.Collections.Generic;
     using System.Linq;
     using System.Threading.Tasks;
@@ -25,7 +26,7 @@ namespace AutoDuty.Windows
         private static Task<UserCode?>? _taskUserCode = null;
         private static Task<PollResponseClass?>? _taskPollResponse = null;
         private static Task<string?>? _taskSubmitIssue = null;
-        private static readonly Queue<LogMessage> _logEntriesToAdd = [];
+        private static readonly ConcurrentQueue<LogMessage> _logEntriesToAdd = [];
         private static string _titleInput = $"[Bug] ";
         private static string _whatHappenedInput = string.Empty;
         private static string _reproStepsInput = string.Empty;
@@ -139,12 +140,10 @@ namespace AutoDuty.Windows
             Plugin.dalamudLogEntries.Each(e => { if (e.LogEventLevel >= AutoDuty.Configuration.Log.LogEventLevel) ImGui.TextColored(GetLogEntryColor(e.LogEventLevel), e.Message); });
 
             if (EzThrottler.Throttle("AddLogEntries", 25))
-                while (_logEntriesToAdd.Count != 0)
+                while (_logEntriesToAdd.TryDequeue(out LogMessage? logEntry))
                 {
-                    LogMessage? logEntry = _logEntriesToAdd.Dequeue();
-                    if (logEntry == null)
-                        return;
-                    Plugin.dalamudLogEntries.Add(logEntry);
+                    if (logEntry != null)
+                        Plugin.dalamudLogEntries.Add(logEntry);
                 }
 
             if (AutoDuty.Configuration.Log.AutoScroll && ImGui.GetScrollY() >= ImGui.GetScrollMaxY())

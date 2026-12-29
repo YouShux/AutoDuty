@@ -54,7 +54,7 @@ internal static partial class MainTab
             else
             {
                 ImGui.AlignTextToFramePadding();
-                float progress = VNavmesh_IPCSubscriber.IsEnabled ? VNavmesh_IPCSubscriber.Nav_BuildProgress : 0;
+                float progress = Navex_IPCSubscriber.IsEnabled ? Navex_IPCSubscriber.Nav_BuildProgress : 0;
                 if (progress >= 0)
                 {
                     ImGui.Text(Loc.Get("MainTab.MeshLoading", Plugin.CurrentTerritoryContent.Name));
@@ -86,9 +86,10 @@ internal static partial class MainTab
                 }
 
                 DrawPathSelection();
+                JobLevelingEditor.DrawProgress();
                 if (!Plugin.States.HasFlag(PluginState.Looping) && !Plugin.Overlay.IsOpen)
                     MainWindow.GotoAndActions();
-                using (ImRaii.Disabled(!VNavmesh_IPCSubscriber.IsEnabled || !InDungeon || !VNavmesh_IPCSubscriber.Nav_IsReady || !BossMod_IPCSubscriber.IsEnabled))
+                using (ImRaii.Disabled(!Navex_IPCSubscriber.IsEnabled || !InDungeon || !Navex_IPCSubscriber.Nav_IsReady || !BossMod_IPCSubscriber.IsEnabled))
                 {
                     using (ImRaii.Disabled(!InDungeon || !ContentPathsManager.DictionaryPaths.ContainsKey(Plugin.CurrentTerritoryContent.TerritoryType)))
                     {
@@ -131,9 +132,9 @@ internal static partial class MainTab
 
                     if (!ImGui.BeginListBox("##MainList", new Vector2(ImGui.GetContentRegionAvail().X, ImGui.GetContentRegionAvail().Y))) return;
 
-                    if ((VNavmesh_IPCSubscriber.IsEnabled || Configuration.DutyConfig.UsingAlternativeMovementPlugin) &&
-                        (BossMod_IPCSubscriber.IsEnabled  || Configuration.DutyConfig.UsingAlternativeBossPlugin)     &&
-                        (RSR_IPCSubscriber.IsEnabled      || BossMod_IPCSubscriber.IsEnabled || Configuration.DutyConfig.UsingAlternativeRotationPlugin))
+                    if ((Navex_IPCSubscriber.IsEnabled || Configuration.DutyConfig.UsingAlternativeMovementPlugin) &&
+                        (BossMod_IPCSubscriber.IsEnabled || Configuration.DutyConfig.UsingAlternativeBossPlugin) &&
+                        (RSR_IPCSubscriber.IsEnabled || BossMod_IPCSubscriber.IsEnabled || Configuration.DutyConfig.UsingAlternativeRotationPlugin))
                     {
                         foreach ((PathAction Value, int Index) item in Plugin.Actions.Select((Value, Index) => (Value, Index))) item.Value.DrawCustomText(item.Index, () => ItemClicked(item));
                         //var text = item.Value.Name.StartsWith("<--", StringComparison.InvariantCultureIgnoreCase) ? item.Value.Note : $"{item.Value.ToCustomString()}";
@@ -157,7 +158,7 @@ internal static partial class MainTab
                     }
                     else
                     {
-                        if (!VNavmesh_IPCSubscriber.IsEnabled && !Configuration.DutyConfig.UsingAlternativeMovementPlugin)
+                        if (!Navex_IPCSubscriber.IsEnabled && !Configuration.DutyConfig.UsingAlternativeMovementPlugin)
                             ImGui.TextColored(new Vector4(255, 0, 0, 1), Loc.Get("MainTab.RequiresVNavmesh"));
                         if (!BossMod_IPCSubscriber.IsEnabled && !Configuration.DutyConfig.UsingAlternativeBossPlugin)
                             ImGui.TextColored(new Vector4(255, 0, 0, 1), Loc.Get("MainTab.RequiresBossMod"));
@@ -198,7 +199,7 @@ internal static partial class MainTab
                 ImGui.PopItemWidth();
             }
 
-            using (ImRaii.Disabled(Plugin.CurrentTerritoryContent == null))
+            using (ImRaii.Disabled(Plugin.CurrentTerritoryContent == null && !JobLevelingManager.Enabled))
             {
                 if (!Plugin.States.HasFlag(PluginState.Looping))
                 {
@@ -215,7 +216,7 @@ internal static partial class MainTab
                             MainWindow.ShowPopup(Loc.Get("MainTab.Error"), Loc.Get("MainTab.ErrorPartyMakeup"));
                         else if (Configuration.Meta is { DutyModeEnum: DutyMode.Crucible } && CrucibleTeam.For(Configuration.Meta.Crucible.TeamMode).Count < 3)
                             MainWindow.ShowPopup(Loc.Get("MainTab.Error"), Loc.Get("MainTab.Crucible.MinimumTeamCount"));
-                        else if (ContentPathsManager.DictionaryPaths.ContainsKey(Plugin.CurrentTerritoryContent?.TerritoryType ?? 0))
+                        else if (JobLevelingManager.Enabled || ContentPathsManager.DictionaryPaths.ContainsKey(Plugin.CurrentTerritoryContent?.TerritoryType ?? 0))
                             Plugin.Run();
                         else
                             MainWindow.ShowPopup(Loc.Get("MainTab.Error"), Loc.Get("MainTab.ErrorNoPath", Plugin.CurrentTerritoryContent?.TerritoryType.ToString() ?? "", Plugin.CurrentTerritoryContent?.Name ?? ""));
@@ -316,6 +317,9 @@ internal static partial class MainTab
                                     ConfigurationProfileV2.Save();
                                 }
                             }
+
+                            if (Configuration.Meta.DutyModeEnum is DutyMode.Support or DutyMode.Trust)
+                                JobLevelingEditor.Draw();
 
                             if (Plugin.LevelingEnabled)
                             {
@@ -518,9 +522,9 @@ internal static partial class MainTab
                 if (!ImGui.BeginListBox("##DutyList", new Vector2(ImGui.GetContentRegionAvail().X, ImGui.GetContentRegionAvail().Y)))
                     return;
 
-                if (VNavmesh_IPCSubscriber.IsEnabled && BossMod_IPCSubscriber.IsEnabled)
+                if (Navex_IPCSubscriber.IsEnabled && BossMod_IPCSubscriber.IsEnabled)
                 {
-                    if (PlayerHelper.IsReady)
+                    if (PlayerHelper.CanQueue)
                         switch (Configuration.Meta.AutoDutyModeEnum)
                         {
                             case AutoDutyMode.Looping:
@@ -538,9 +542,9 @@ internal static partial class MainTab
                                 }
                                 else if (Plugin.LevelingModeEnum != LevelingMode.None)
                                 {
-                                    if (Player.Job.GetCombatRole() == CombatRole.NonCombat ||
+                                    if (!JobLevelingManager.Enabled && (Player.Job.GetCombatRole() == CombatRole.NonCombat ||
                                         (Plugin.LevelingModeEnum.IsTrustLeveling() &&
-                                         (ilvl < 370 || Plugin.currentPlayerItemLevelAndClassJob.Value != null && Plugin.currentPlayerItemLevelAndClassJob.Value != Player.Job)))
+                                         (ilvl < 370 || Plugin.currentPlayerItemLevelAndClassJob.Value != null && Plugin.currentPlayerItemLevelAndClassJob.Value != Player.Job))))
                                     {
                                         Svc.Log.Debug($"You are on a non-compatible job: {Player.Job.GetCombatRole()}, or your doing trust and your iLvl({ilvl}) is below 370, or your iLvl has changed, Disabling Leveling Mode");
                                         Plugin.LevelingModeEnum = LevelingMode.None;
@@ -787,7 +791,7 @@ internal static partial class MainTab
                 }
                 else
                 {
-                    if (!VNavmesh_IPCSubscriber.IsEnabled)
+                    if (!Navex_IPCSubscriber.IsEnabled)
                         ImGuiEx.TextWrapped(new Vector4(255, 0, 0, 1), Loc.Get("MainTab.RequiresVNavmeshAlt"));
                     if (!BossMod_IPCSubscriber.IsEnabled)
                         ImGuiEx.TextWrapped(new Vector4(255, 0, 0, 1), Loc.Get("MainTab.RequiresBossModAlt"));
